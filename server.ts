@@ -3,7 +3,7 @@ import path from "path";
 import fs from "fs";
 import { fileURLToPath } from "url";
 import { createServer as createViteServer } from "vite";
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenAI, Type } from "@google/genai";
 import dotenv from "dotenv";
 
 dotenv.config();
@@ -2249,6 +2249,192 @@ _promptos._a2a._agents IN RRSIG SVCB 13 3 300 20261025000000 20260925000000 2419
       return res.status(500).json({
         error: err.message || "Failed to generate AI response",
         fallback: true,
+      });
+    }
+  });
+
+  // Generate a production-ready Claude / Agent SKILL.md specification from any raw prompt
+  app.post("/api/gemini/generate-skill", async (req, res) => {
+    try {
+      const { rawPrompt, title, niche, role, difficulty, targetLevel } = req.body || {};
+
+      if (typeof rawPrompt !== "string" || rawPrompt.trim().length < 5) {
+        return res.status(400).json({
+          error: "Please provide a prompt (at least 5 characters) to convert into a skill.",
+        });
+      }
+
+      if (rawPrompt.length > 24000) {
+        return res.status(400).json({
+          error: "Prompt is too long (maximum 24,000 characters).",
+        });
+      }
+
+      const ai = getGeminiClient();
+      if (!ai) {
+        return res.status(503).json({
+          error:
+            "GEMINI_API_KEY is not configured on the server. Add your Gemini API key in Settings > Secrets to generate skills with AI.",
+        });
+      }
+
+      const metadataLines = [
+        title ? `Prompt Title: ${String(title).slice(0, 200)}` : null,
+        niche ? `Domain / Niche: ${String(niche).slice(0, 120)}` : null,
+        role ? `Persona / Role: ${String(role).slice(0, 160)}` : null,
+        difficulty ? `Difficulty: ${String(difficulty).slice(0, 40)}` : null,
+        targetLevel ? `Preferred Skill Level: ${String(targetLevel).slice(0, 40)}` : null,
+      ]
+        .filter(Boolean)
+        .join("\n");
+
+      const promptInput = `${metadataLines ? `SOURCE METADATA:\n${metadataLines}\n\n` : ""}RAW PROMPT TO CONVERT INTO A REUSABLE SKILL.md:\n"""\n${rawPrompt.trim()}\n"""`;
+
+      const model = "gemini-4-hydrogen";
+      const response = await ai.models.generateContent({
+        model,
+        contents: promptInput,
+        config: {
+          systemInstruction:
+            "You are a Principal AI Agent & Claude Skill Architect. Convert the provided prompt into a complete, reusable, production-ready SKILL.md specification. Preserve the prompt's domain expertise, persona, reasoning framework, constraints, and formatting rules while structuring it into an invocable skill with clear activation triggers, 5 to 8 concrete workflow steps, realistic edge cases, stop conditions, a high-signal Input/Output example pair, and 5 tailored verification test cases. Return strictly valid JSON matching the schema.",
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              skillName: {
+                type: Type.STRING,
+                description: "Short lowercase kebab-case identifier (2-4 words, letters/numbers/hyphens only).",
+              },
+              skillPurpose: {
+                type: Type.STRING,
+                description: "2-3 concise sentences explaining what this skill enables the agent to accomplish and its value.",
+              },
+              skillTrigger: {
+                type: Type.STRING,
+                description: "Clear description of user intents, phrases, and contexts that should activate this skill.",
+              },
+              skillLevel: {
+                type: Type.STRING,
+                enum: ["simple", "standard", "advanced", "expert"],
+                description: "Complexity tier matching the prompt depth.",
+              },
+              outputFormat: {
+                type: Type.STRING,
+                enum: ["markdown", "code", "json", "file", "steps", "mixed"],
+                description: "Primary deliverable format produced by this skill.",
+              },
+              workflowSteps: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: "5 to 8 concrete, ordered execution steps extracted and generalized from the prompt.",
+              },
+              edgeCases: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: "3 to 5 domain-specific edge cases formatted as 'Condition -> How to handle it'.",
+              },
+              toolsNeeded: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: "Relevant tool names (e.g. web_search, file_read, bash) or empty list if context-only.",
+              },
+              dontsList: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: "3 to 5 explicit stop conditions and negative constraints.",
+              },
+              examplePair: {
+                type: Type.STRING,
+                description: "Realistic gold-standard demonstration formatted with 'Input: ...' followed by 'Output: ...'.",
+              },
+              testCases: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    label: { type: Type.STRING },
+                    input: { type: Type.STRING },
+                    expected: { type: Type.STRING },
+                    pass_condition: { type: Type.STRING },
+                  },
+                  required: ["label", "input", "expected", "pass_condition"],
+                },
+                description: "5 tailored test cases covering Happy Path, Missing Context, Edge Case, Out-of-Scope, and Quality Verification.",
+              },
+            },
+            required: [
+              "skillName",
+              "skillPurpose",
+              "skillTrigger",
+              "skillLevel",
+              "outputFormat",
+              "workflowSteps",
+              "edgeCases",
+              "toolsNeeded",
+              "dontsList",
+              "examplePair",
+              "testCases",
+            ],
+          },
+        },
+      });
+
+      const rawText = response.text?.trim();
+      if (!rawText) {
+        return res.status(502).json({
+          error: "Gemini returned an empty response while generating the skill.",
+        });
+      }
+
+      const parsed = JSON.parse(rawText);
+      const validLevels = new Set(["simple", "standard", "advanced", "expert"]);
+      const validFormats = new Set(["markdown", "code", "json", "file", "steps", "mixed"]);
+
+      const normalizedName = String(parsed.skillName || "custom-prompt-skill")
+        .toLowerCase()
+        .replace(/[^a-z0-9-]+/g, "-")
+        .replace(/-+/g, "-")
+        .replace(/^-|-$/g, "") || "custom-prompt-skill";
+
+      const skill = {
+        skillName: normalizedName,
+        skillPurpose: String(parsed.skillPurpose || "").trim(),
+        skillTrigger: String(parsed.skillTrigger || "").trim(),
+        skillLevel: validLevels.has(parsed.skillLevel) ? parsed.skillLevel : "standard",
+        outputFormat: validFormats.has(parsed.outputFormat) ? parsed.outputFormat : "markdown",
+        workflowSteps: Array.isArray(parsed.workflowSteps)
+          ? parsed.workflowSteps.map((s: unknown) => String(s).trim()).filter(Boolean)
+          : [],
+        edgeCases: Array.isArray(parsed.edgeCases)
+          ? parsed.edgeCases.map((s: unknown) => String(s).trim()).filter(Boolean)
+          : [],
+        toolsNeeded: Array.isArray(parsed.toolsNeeded)
+          ? parsed.toolsNeeded.map((s: unknown) => String(s).trim()).filter(Boolean)
+          : [],
+        dontsList: Array.isArray(parsed.dontsList)
+          ? parsed.dontsList.map((s: unknown) => String(s).trim()).filter(Boolean)
+          : [],
+        examplePair: String(parsed.examplePair || "").trim(),
+        testCases: Array.isArray(parsed.testCases)
+          ? parsed.testCases.map((tc: any, idx: number) => ({
+              num: idx + 1,
+              label: String(tc?.label || `Test Case ${idx + 1}`).trim(),
+              input: String(tc?.input || "").trim(),
+              expected: String(tc?.expected || "").trim(),
+              pass_condition: String(tc?.pass_condition || "").trim(),
+            }))
+          : [],
+      };
+
+      return res.json({ skill, model });
+    } catch (err: any) {
+      console.error("Gemini Generate Skill Error:", err);
+      const status = typeof err?.status === "number" && err.status >= 400 && err.status < 600 ? err.status : 500;
+      const isAuthIssue = status === 400 || status === 401 || status === 403 || /api key|permission|unauthorized/i.test(err?.message || "");
+      return res.status(status).json({
+        error: isAuthIssue
+          ? "Gemini API authentication failed. Please verify GEMINI_API_KEY in Settings > Secrets."
+          : err?.message || "Failed to generate skill from prompt.",
       });
     }
   });

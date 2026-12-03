@@ -16,7 +16,6 @@ import {
   Layers,
   ArrowUpDown,
   Code2,
-  BarChart2,
   CheckSquare,
   Square,
   Package,
@@ -28,14 +27,18 @@ import {
   DollarSign,
   AlertTriangle,
   Calendar,
-  Share2
+  Share2,
+  FileText,
+  Edit3,
+  RotateCcw
 } from 'lucide-react';
 import { PromptItem, DifficultyLevel, FrameworkType } from '../types';
 import { NICHES_LIST, getNicheMeta } from '../data/niches';
 import { VIBE_AGENTS_CONFIG } from '../data/templates';
-import { PromptMetricsDashboard, getPromptMetrics } from './PromptMetricsDashboard';
 import { BatchExportModal } from './BatchExportModal';
 import { EnterpriseAppendixModal } from './EnterpriseAppendixModal';
+import { ComplexityBadge, getComplexityMeta } from './ComplexityBadge';
+import { PromptToSkillPayload } from './ClaudeSkillStudio';
 import {
   EXPANSION_NICHES,
   ALL_EXPANSION_CARDS,
@@ -44,14 +47,11 @@ import {
 import {
   generatePromptExport,
   triggerFileDownload,
+  resolveFrameworkPromptText,
   ExportFormat
 } from '../utils/promptExporters';
 import {
   getPromptByIndex,
-  buildGEPAPrompt,
-  buildFable5Prompt,
-  buildGEPAPlusPrompt,
-  buildNineStepPrompt,
   getSkillsForNiche
 } from '../utils/promptGenerators';
 
@@ -64,6 +64,7 @@ interface PromptLibraryProps {
   onUseInAutomation: (prompt: PromptItem) => void;
   onTestInPlayground: (prompt: PromptItem) => void;
   onSelectSkill: (skillId: string) => void;
+  onGenerateSkill?: (payload: PromptToSkillPayload) => void;
   searchQuery?: string;
   onSearchChange?: (query: string) => void;
   onNavigateToFineTuning?: () => void;
@@ -83,6 +84,7 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
   onUseInAutomation,
   onTestInPlayground,
   onSelectSkill,
+  onGenerateSkill,
   searchQuery: externalSearchQuery,
   onSearchChange,
   onNavigateToFineTuning,
@@ -114,11 +116,24 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
   const [selectedVibeAgent, setSelectedVibeAgent] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'downloads' | 'price-asc' | 'price-desc' | 'default'>('default');
   const [showSavedOnly, setShowSavedOnly] = useState(false);
-  const [showDashboard, setShowDashboard] = useState(true);
   const [currentPage, setCurrentPage] = useState(1);
   const [expandedCardId, setExpandedCardId] = useState<string | null>(null);
   const [activeFwTab, setActiveFwTab] = useState<Record<string, 'gepa' | 'fable5' | 'gepaplus' | 'ninestep'>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copiedMdId, setCopiedMdId] = useState<string | null>(null);
+  const [copiedBatchMd, setCopiedBatchMd] = useState(false);
+  const [editingCardId, setEditingCardId] = useState<string | null>(null);
+  const [customOverrides, setCustomOverrides] = useState<
+    Record<
+      string,
+      {
+        title?: string;
+        role?: string;
+        notes?: string;
+        texts?: Partial<Record<'gepa' | 'fable5' | 'gepaplus' | 'ninestep', string>>;
+      }
+    >
+  >({});
   const [isAppendixModalOpen, setIsAppendixModalOpen] = useState(false);
   const [deepModuleTab, setDeepModuleTab] = useState<Record<string, 'plan' | 'mistakes' | 'pricing' | 'pillars'>>({});
   const [expandedPillarIdx, setExpandedPillarIdx] = useState<Record<string, number | null>>({});
@@ -217,6 +232,14 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
         'circular economy'
       ].some(k => selectedNiche.toLowerCase().includes(k));
 
+    const matchesComplexityFilter = (difficulty: DifficultyLevel, filter: string) => {
+      if (filter === 'all') return true;
+      if (filter === 'Easy') return difficulty === 'Beginner';
+      if (filter === 'Medium') return difficulty === 'Intermediate';
+      if (filter === 'Expert') return difficulty === 'Advanced' || difficulty === 'Expert';
+      return difficulty === filter;
+    };
+
     if (isExpansionNicheFilter) {
       const filteredExp = expansionPromptItems.filter(p => {
         if (selectedNiche !== 'expansion') {
@@ -225,7 +248,7 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
             selectedNiche.toLowerCase().includes(p.niche.toLowerCase());
           if (!matchNiche) return false;
         }
-        if (selectedDifficulty !== 'all' && p.difficulty !== selectedDifficulty) return false;
+        if (!matchesComplexityFilter(p.difficulty, selectedDifficulty)) return false;
         if (selectedFramework !== 'all' && p.framework !== selectedFramework) return false;
         if (showSavedOnly && !isFavorite(p.id)) return false;
 
@@ -247,7 +270,7 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
     // When viewing 'all', prepend the expansion prompts first so they are immediately accessible
     if (selectedNiche === 'all') {
       const matchingExp = expansionPromptItems.filter(p => {
-        if (selectedDifficulty !== 'all' && p.difficulty !== selectedDifficulty) return false;
+        if (!matchesComplexityFilter(p.difficulty, selectedDifficulty)) return false;
         if (selectedFramework !== 'all' && p.framework !== selectedFramework) return false;
         if (showSavedOnly && !isFavorite(p.id)) return false;
 
@@ -277,7 +300,7 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
       const prompt = getPromptByIndex(globalIdx);
 
       // Check filters
-      if (selectedDifficulty !== 'all' && prompt.difficulty !== selectedDifficulty) continue;
+      if (!matchesComplexityFilter(prompt.difficulty, selectedDifficulty)) continue;
       if (selectedFramework !== 'all' && prompt.framework !== selectedFramework) continue;
       if (showSavedOnly && !isFavorite(prompt.id)) continue;
 
@@ -334,23 +357,77 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
     }
   };
 
-  const handleCopyPrompt = (prompt: PromptItem, format: 'gepa' | 'fable5' | 'gepaplus' | 'ninestep') => {
-    let text = '';
-    if (prompt.expansionCard) {
-      if (format === 'gepa') text = prompt.expansionCard.frameworks.gepa6Block;
-      else if (format === 'fable5') text = prompt.expansionCard.frameworks.rubenFales5;
-      else if (format === 'gepaplus') text = prompt.expansionCard.frameworks.gepaPlus;
-      else text = prompt.expansionCard.frameworks.nineStep;
-    } else {
-      if (format === 'gepa') text = buildGEPAPrompt(prompt.title, prompt.niche, prompt.role, prompt.difficulty);
-      else if (format === 'fable5') text = buildFable5Prompt(prompt.title, prompt.niche, prompt.role, prompt.difficulty);
-      else if (format === 'gepaplus') text = buildGEPAPlusPrompt(prompt.title, prompt.niche, prompt.role, prompt.difficulty);
-      else text = buildNineStepPrompt(prompt.title, prompt.niche, prompt.role, prompt.difficulty);
-    }
+  const getEffectivePrompt = (prompt: PromptItem): PromptItem => {
+    const ov = customOverrides[prompt.id];
+    if (!ov) return prompt;
+    const hasTitle = Boolean(ov.title && ov.title.trim() && ov.title !== prompt.title);
+    const hasRole = Boolean(ov.role && ov.role.trim() && ov.role !== prompt.role);
+    const hasNotes = Boolean(ov.notes && ov.notes.trim());
+    const hasTexts = Boolean(ov.texts && Object.values(ov.texts).some(v => v !== undefined));
+    const isCustomized = hasTitle || hasRole || hasNotes || hasTexts;
 
-    onCopy(text, `${prompt.title} (${format.toUpperCase()})`);
+    if (!isCustomized) return prompt;
+
+    return {
+      ...prompt,
+      title: hasTitle ? ov.title! : prompt.title,
+      role: hasRole ? ov.role! : prompt.role,
+      customNotes: hasNotes ? ov.notes : undefined,
+      isCustomized: true,
+      customizedByFramework: ov.texts
+    };
+  };
+
+  const resetCustomPrompt = (promptId: string) => {
+    setCustomOverrides(prev => {
+      const next = { ...prev };
+      delete next[promptId];
+      return next;
+    });
+  };
+
+  const handleCopyPrompt = (prompt: PromptItem, format: 'gepa' | 'fable5' | 'gepaplus' | 'ninestep') => {
+    const effective = getEffectivePrompt(prompt);
+    const text = resolveFrameworkPromptText(effective, format);
+    const withNotes = effective.customNotes
+      ? `${text}\n\n# Custom Context & Instructions\n${effective.customNotes}`
+      : text;
+
+    onCopy(withNotes, `${effective.title} (${format.toUpperCase()})`);
     setCopiedId(prompt.id);
     setTimeout(() => setCopiedId(null), 2000);
+  };
+
+  const handleCopyAsMarkdown = (
+    promptsToExport: PromptItem[],
+    frameworkFilter: 'all' | 'gepa' | 'fable5' | 'gepaplus' | 'ninestep',
+    label?: string,
+    singleCardId?: string
+  ) => {
+    if (promptsToExport.length === 0) return;
+    const effectiveList = promptsToExport.map(getEffectivePrompt);
+    effectiveList.forEach(p => onAddToHistory(p));
+
+    const result = generatePromptExport(effectiveList, {
+      format: 'markdown_playgrounds',
+      framework: frameworkFilter,
+      includeMetadata: true,
+      customLabel: label
+    });
+
+    const toastTitle = singleCardId
+      ? `${effectiveList[0].title} (.md)`
+      : `${effectiveList.length} Customized Prompts (.md)`;
+
+    onCopy(result.content, toastTitle);
+
+    if (singleCardId) {
+      setCopiedMdId(singleCardId);
+      setTimeout(() => setCopiedMdId(null), 2000);
+    } else {
+      setCopiedBatchMd(true);
+      setTimeout(() => setCopiedBatchMd(false), 2000);
+    }
   };
 
   const handleQuickExportPrompt = (
@@ -358,8 +435,9 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
     exportFormat: ExportFormat,
     frameworkTab?: 'gepa' | 'fable5' | 'gepaplus' | 'ninestep'
   ) => {
-    onAddToHistory(prompt);
-    const result = generatePromptExport([prompt], {
+    const effective = getEffectivePrompt(prompt);
+    onAddToHistory(effective);
+    const result = generatePromptExport([effective], {
       format: exportFormat,
       framework: frameworkTab || 'ninestep',
       includeMetadata: true
@@ -406,7 +484,7 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
     setSelectedPromptMap({});
   };
 
-  const selectedPromptsList = Object.values(selectedPromptMap);
+  const selectedPromptsList = Object.values(selectedPromptMap).map(getEffectivePrompt);
   const selectedCount = selectedPromptsList.length;
   const isAllCurrentPageSelected = currentPagePrompts.length > 0 && currentPagePrompts.every(p => !!selectedPromptMap[p.id]);
 
@@ -477,17 +555,17 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
             <option value="GEPA⁺ Unified">⚡ GEPA⁺ Unified</option>
           </select>
 
-          {/* Difficulty filter */}
+          {/* Complexity / Depth filter */}
           <select
             value={selectedDifficulty}
             onChange={(e) => { setSelectedDifficulty(e.target.value); setCurrentPage(1); }}
             className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 focus:outline-none focus:border-orange-500 cursor-pointer shadow-xs hover:border-orange-300"
+            title="Filter prompts by complexity depth"
           >
-            <option value="all">All Difficulties</option>
-            <option value="Beginner">🟢 Beginner</option>
-            <option value="Intermediate">🔵 Intermediate</option>
-            <option value="Advanced">🟠 Advanced</option>
-            <option value="Expert">🔴 Expert</option>
+            <option value="all">All Complexities</option>
+            <option value="Easy">🟢 Easy (Quick Execution)</option>
+            <option value="Medium">🟡 Medium (Multi-Step)</option>
+            <option value="Expert">🔴 Expert (Deep Architecture)</option>
           </select>
 
           {/* Favorites filter button */}
@@ -501,20 +579,6 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
           >
             <Heart className={`w-3.5 h-3.5 ${showSavedOnly ? 'fill-current' : 'text-red-500'}`} />
             <span>Saved</span>
-          </button>
-
-          {/* Metrics Dashboard Toggle button */}
-          <button
-            onClick={() => setShowDashboard(!showDashboard)}
-            className={`px-3.5 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-all shadow-xs ${
-              showDashboard
-                ? 'bg-gradient-to-r from-orange-500 to-red-500 border-orange-500 text-white shadow-xs'
-                : 'border-slate-200 bg-white text-slate-700 hover:text-orange-600 hover:border-orange-200'
-            }`}
-            title="Toggle Performance Metrics Dashboard"
-          >
-            <BarChart2 className="w-3.5 h-3.5" />
-            <span>Metrics</span>
           </button>
 
           {/* Batch Export Button */}
@@ -559,14 +623,6 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
           )}
         </div>
       </div>
-
-      {/* Recharts Performance Metrics Dashboard */}
-      {showDashboard && (
-        <PromptMetricsDashboard
-          prompts={promptsPool}
-          savedCount={promptsPool.filter(p => isFavorite(p.id)).length}
-        />
-      )}
 
       {/* 210 Niche Navigation Bar */}
       <div className="relative flex items-center gap-2 mb-6 bg-white p-2 rounded-2xl border border-slate-200/80 shadow-xs">
@@ -687,7 +743,47 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          {(selectedCount > 0 || currentPagePrompts.length > 0) && (() => {
+            const fwFilterMap: Record<string, 'all' | 'gepa' | 'fable5' | 'gepaplus' | 'ninestep'> = {
+              all: 'all',
+              '9-Step Cognitive Mediation': 'ninestep',
+              'GEPA Classic': 'gepa',
+              'Ruben Fable 5': 'fable5',
+              'GEPA⁺ Unified': 'gepaplus'
+            };
+            const targetFw = fwFilterMap[selectedFramework] || 'all';
+            const targetPrompts = selectedCount > 0 ? selectedPromptsList : currentPagePrompts;
+            const filterSummary = [
+              selectedNiche !== 'all' ? `Niche: ${selectedNiche}` : 'All Niches',
+              selectedDifficulty !== 'all' ? `Difficulty: ${selectedDifficulty}` : null,
+              searchQuery.trim() ? `Search: "${searchQuery.trim()}"` : null
+            ]
+              .filter(Boolean)
+              .join(' | ');
+
+            return (
+              <button
+                onClick={() => handleCopyAsMarkdown(targetPrompts, targetFw, filterSummary)}
+                className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-2xs ${
+                  copiedBatchMd
+                    ? 'bg-emerald-50 border-emerald-300 text-emerald-700'
+                    : 'bg-white border-orange-200 hover:bg-orange-50 hover:border-orange-400 text-orange-700'
+                }`}
+                title="Export customized prompt results as formatted Markdown (.md) directly to clipboard"
+              >
+                {copiedBatchMd ? <Check className="w-3 h-3 text-emerald-600" /> : <FileText className="w-3 h-3 text-orange-600" />}
+                <span>
+                  {copiedBatchMd
+                    ? 'Copied .md to Clipboard!'
+                    : selectedCount > 0
+                    ? `Copy Selected as .md (${selectedCount})`
+                    : `Copy Results as .md (${currentPagePrompts.length})`}
+                </span>
+              </button>
+            );
+          })()}
+
           {selectedCount > 0 && (
             <button
               onClick={() => setIsBatchExportOpen(true)}
@@ -721,10 +817,13 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mb-8">
           {currentPagePrompts.map((prompt) => {
+            const effectivePrompt = getEffectivePrompt(prompt);
             const isExpanded = expandedCardId === prompt.id;
+            const isEditing = editingCardId === prompt.id;
             const nicheMeta = getNicheMeta(prompt.niche);
             const activeTab = activeFwTab[prompt.id] || 'gepa';
-            const skills = getSkillsForNiche(prompt.niche, prompt.difficulty, parseInt(prompt.id.replace('c', '')) || 1);
+            const activePromptText = resolveFrameworkPromptText(effectivePrompt, activeTab);
+            const skills = getSkillsForNiche(prompt.niche, prompt.difficulty, parseInt(prompt.id.replace(/\D/g, '')) || 1);
 
             return (
               <div
@@ -762,9 +861,16 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
                     </div>
 
                     <div className="min-w-0 flex-1">
-                      <h3 className="text-sm font-bold text-slate-900 leading-tight mb-2 truncate">
-                        {prompt.title}
-                      </h3>
+                      <div className="flex items-center gap-1.5 mb-2">
+                        <h3 className="text-sm font-bold text-slate-900 leading-tight truncate">
+                          {effectivePrompt.title}
+                        </h3>
+                        {effectivePrompt.isCustomized && (
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-300 shrink-0">
+                            Customized
+                          </span>
+                        )}
+                      </div>
 
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span
@@ -778,11 +884,9 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
                           {prompt.niche}
                         </span>
                         <span className="text-[11px] font-medium px-2 py-0.5 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 truncate max-w-[140px]">
-                          {prompt.role}
+                          {effectivePrompt.role}
                         </span>
-                        <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-lg bg-orange-50 text-orange-700 border border-orange-200">
-                          {prompt.difficulty}
-                        </span>
+                        <ComplexityBadge difficulty={prompt.difficulty} />
                       </div>
                     </div>
                   </div>
@@ -803,58 +907,184 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
 
                 {/* Expanded Details Body */}
                 {isExpanded && (
-                  <div className="px-4 pb-4 pt-1 border-t border-slate-100 bg-orange-50/20">
-                    {/* Framework Tabs Selector */}
-                    <div className="flex items-center gap-1.5 mb-3 overflow-x-auto no-scrollbar pt-2">
-                      <button
-                        onClick={() => setActiveFwTab(prev => ({ ...prev, [prompt.id]: 'ninestep' }))}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                          activeTab === 'ninestep'
-                            ? 'bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 text-white shadow-xs'
-                            : 'bg-white text-slate-700 border border-slate-200 hover:border-purple-300'
-                        }`}
-                      >
-                        🧠 9-Step Mediation
-                      </button>
-                      <button
-                        onClick={() => setActiveFwTab(prev => ({ ...prev, [prompt.id]: 'gepa' }))}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                          activeTab === 'gepa'
-                            ? 'bg-slate-900 text-white shadow-xs'
-                            : 'bg-white text-slate-700 border border-slate-200 hover:border-orange-300'
-                        }`}
-                      >
-                        📋 GEPA 6-Block
-                      </button>
-                      <button
-                        onClick={() => setActiveFwTab(prev => ({ ...prev, [prompt.id]: 'fable5' }))}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                          activeTab === 'fable5'
-                            ? 'bg-gradient-to-r from-orange-500 to-red-500 text-white shadow-xs'
-                            : 'bg-white text-slate-700 border border-slate-200 hover:border-orange-300'
-                        }`}
-                      >
-                        ✦ Ruben Fable 5 (11-Block)
-                      </button>
-                      <button
-                        onClick={() => setActiveFwTab(prev => ({ ...prev, [prompt.id]: 'gepaplus' }))}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                          activeTab === 'gepaplus'
-                            ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white shadow-xs'
-                            : 'bg-white text-slate-700 border border-slate-200 hover:border-orange-300'
-                        }`}
-                      >
-                        ⚡ GEPA⁺ Unified
-                      </button>
+                  <div className="px-4 pb-4 pt-2 border-t border-slate-100 bg-orange-50/20">
+                    {/* Prompt Depth Profile Bar */}
+                    <div className="mb-2.5 px-3 py-2 rounded-xl bg-white border border-slate-200/80 flex items-center justify-between flex-wrap gap-2 text-[11px] text-slate-600">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-bold uppercase tracking-wider text-[10px] text-slate-400">
+                          Prompt Depth:
+                        </span>
+                        <ComplexityBadge difficulty={prompt.difficulty} showDepthDetail />
+                      </div>
+                      <span className="text-slate-500 font-medium">
+                        {getComplexityMeta(prompt.difficulty).description}
+                      </span>
                     </div>
 
-                    {/* Prompt Box */}
-                    <div className="p-3.5 rounded-xl bg-white border border-slate-200 text-xs font-mono text-slate-800 leading-relaxed whitespace-pre-wrap max-h-72 overflow-y-auto shadow-inner mb-3">
-                      {activeTab === 'ninestep' && (prompt.expansionCard?.frameworks.nineStep || buildNineStepPrompt(prompt.title, prompt.niche, prompt.role, prompt.difficulty))}
-                      {activeTab === 'gepa' && (prompt.expansionCard?.frameworks.gepa6Block || buildGEPAPrompt(prompt.title, prompt.niche, prompt.role, prompt.difficulty))}
-                      {activeTab === 'fable5' && (prompt.expansionCard?.frameworks.rubenFales5 || buildFable5Prompt(prompt.title, prompt.niche, prompt.role, prompt.difficulty))}
-                      {activeTab === 'gepaplus' && (prompt.expansionCard?.frameworks.gepaPlus || buildGEPAPlusPrompt(prompt.title, prompt.niche, prompt.role, prompt.difficulty))}
+                    {/* Framework Tabs Selector & Inline Customize Toggle */}
+                    <div className="flex items-center justify-between gap-2 mb-3 flex-wrap pt-2">
+                      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                        <button
+                          onClick={() => setActiveFwTab(prev => ({ ...prev, [prompt.id]: 'ninestep' }))}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                            activeTab === 'ninestep'
+                              ? 'bg-gradient-to-r from-purple-600 via-indigo-600 to-blue-600 text-white shadow-xs'
+                              : 'bg-white text-slate-700 border border-slate-200 hover:border-purple-300'
+                          }`}
+                        >
+                          🧠 9-Step Mediation
+                        </button>
+                        <button
+                          onClick={() => setActiveFwTab(prev => ({ ...prev, [prompt.id]: 'gepa' }))}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                            activeTab === 'gepa'
+                              ? 'bg-slate-900 text-white shadow-xs'
+                              : 'bg-white text-slate-700 border border-slate-200 hover:border-orange-300'
+                          }`}
+                        >
+                          📋 GEPA 6-Block
+                        </button>
+                        <button
+                          onClick={() => setActiveFwTab(prev => ({ ...prev, [prompt.id]: 'fable5' }))}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                            activeTab === 'fable5'
+                              ? 'bg-gradient-to-r from-orange-500 to-red-500 text-white shadow-xs'
+                              : 'bg-white text-slate-700 border border-slate-200 hover:border-orange-300'
+                          }`}
+                        >
+                          ✦ Ruben Fable 5 (11-Block)
+                        </button>
+                        <button
+                          onClick={() => setActiveFwTab(prev => ({ ...prev, [prompt.id]: 'gepaplus' }))}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                            activeTab === 'gepaplus'
+                              ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white shadow-xs'
+                              : 'bg-white text-slate-700 border border-slate-200 hover:border-orange-300'
+                          }`}
+                        >
+                          ⚡ GEPA⁺ Unified
+                        </button>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        {effectivePrompt.isCustomized && (
+                          <button
+                            onClick={() => resetCustomPrompt(prompt.id)}
+                            className="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 hover:border-rose-300 text-rose-600 text-[11px] font-bold flex items-center gap-1 transition-colors"
+                            title="Reset customizations back to original prompt"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>Reset</span>
+                          </button>
+                        )}
+                        <button
+                          onClick={() => setEditingCardId(isEditing ? null : prompt.id)}
+                          className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-all ${
+                            isEditing
+                              ? 'bg-amber-500 border-amber-500 text-white shadow-xs'
+                              : 'bg-white border-slate-200 text-slate-700 hover:border-orange-400 hover:text-orange-600'
+                          }`}
+                          title="Customize title, role, context notes, or edit prompt text before copying as .md"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          <span>{isEditing ? 'Done Customizing' : 'Customize Inline'}</span>
+                        </button>
+                      </div>
                     </div>
+
+                    {/* Inline Customizer Panel */}
+                    {isEditing && (
+                      <div className="mb-3 p-3.5 rounded-xl bg-amber-50/70 border border-amber-200/90 space-y-3 text-xs">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <div>
+                            <label className="block text-[10.5px] font-bold uppercase tracking-wider text-amber-900 mb-1">
+                              Custom Deliverable Title
+                            </label>
+                            <input
+                              type="text"
+                              value={customOverrides[prompt.id]?.title ?? prompt.title}
+                              onChange={(e) =>
+                                setCustomOverrides(prev => ({
+                                  ...prev,
+                                  [prompt.id]: { ...prev[prompt.id], title: e.target.value }
+                                }))
+                              }
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-amber-200 bg-white text-xs font-semibold text-slate-900 focus:outline-none focus:border-orange-500"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10.5px] font-bold uppercase tracking-wider text-amber-900 mb-1">
+                              Custom Role / Persona
+                            </label>
+                            <input
+                              type="text"
+                              value={customOverrides[prompt.id]?.role ?? prompt.role}
+                              onChange={(e) =>
+                                setCustomOverrides(prev => ({
+                                  ...prev,
+                                  [prompt.id]: { ...prev[prompt.id], role: e.target.value }
+                                }))
+                              }
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-amber-200 bg-white text-xs font-semibold text-slate-900 focus:outline-none focus:border-orange-500"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-[10.5px] font-bold uppercase tracking-wider text-amber-900 mb-1">
+                            Custom Context / Variables / Brand Voice Notes (Included in .md Export)
+                          </label>
+                          <input
+                            type="text"
+                            value={customOverrides[prompt.id]?.notes ?? ''}
+                            onChange={(e) =>
+                              setCustomOverrides(prev => ({
+                                ...prev,
+                                [prompt.id]: { ...prev[prompt.id], notes: e.target.value }
+                              }))
+                            }
+                            placeholder="e.g. Target market: MENA fintech SaaS, Tone: Executive, Output language: English..."
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-amber-200 bg-white text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-orange-500"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[10.5px] font-bold uppercase tracking-wider text-amber-900 mb-1">
+                            Edit Prompt Body ({activeTab.toUpperCase()})
+                          </label>
+                          <textarea
+                            rows={7}
+                            value={activePromptText}
+                            onChange={(e) => {
+                              const newText = e.target.value;
+                              setCustomOverrides(prev => ({
+                                ...prev,
+                                [prompt.id]: {
+                                  ...prev[prompt.id],
+                                  texts: {
+                                    ...prev[prompt.id]?.texts,
+                                    [activeTab]: newText
+                                  }
+                                }
+                              }));
+                            }}
+                            className="w-full p-3 rounded-lg border border-amber-200 bg-white font-mono text-xs text-slate-800 leading-relaxed focus:outline-none focus:border-orange-500"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Prompt Box (Read-only preview when not editing) */}
+                    {!isEditing && (
+                      <div className="p-3.5 rounded-xl bg-white border border-slate-200 text-xs font-mono text-slate-800 leading-relaxed whitespace-pre-wrap max-h-72 overflow-y-auto shadow-inner mb-3">
+                        {effectivePrompt.customNotes && (
+                          <div className="mb-2.5 pb-2 border-b border-amber-200/80 text-amber-900 bg-amber-50/70 px-2.5 py-1.5 rounded-lg font-sans text-[11px]">
+                            <strong>Custom Context:</strong> {effectivePrompt.customNotes}
+                          </div>
+                        )}
+                        {activePromptText}
+                      </div>
+                    )}
 
                     {/* Deep Operational Modules (If Expansion Card) */}
                     {prompt.expansionCard && (
@@ -986,35 +1216,6 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
                       </div>
                     )}
 
-                    {/* Performance Telemetry Strip */}
-                    {(() => {
-                      const pm = getPromptMetrics(prompt);
-                      return (
-                        <div className="mb-3 p-2.5 rounded-xl bg-slate-900 text-slate-200 border border-slate-800 flex items-center justify-between flex-wrap gap-2 text-xs">
-                          <div className="flex items-center gap-2">
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-orange-400 bg-orange-950/60 px-2 py-0.5 rounded border border-orange-900/50">
-                              Prompt Telemetry
-                            </span>
-                            <span className="text-slate-400 text-[11px]">Empirical LLM Benchmark</span>
-                          </div>
-                          <div className="flex items-center gap-4 text-[11px] font-mono">
-                            <span className="flex items-center gap-1 text-slate-300">
-                              <span className="text-slate-500">Latency:</span>
-                              <strong className="text-blue-400 font-bold">{pm.latency}ms</strong>
-                            </span>
-                            <span className="flex items-center gap-1 text-slate-300">
-                              <span className="text-slate-500">Success:</span>
-                              <strong className="text-emerald-400 font-bold">{pm.successRate}%</strong>
-                            </span>
-                            <span className="flex items-center gap-1 text-slate-300">
-                              <span className="text-slate-500">Executions:</span>
-                              <strong className="text-amber-400 font-bold">{pm.usageCount.toLocaleString()}</strong>
-                            </span>
-                          </div>
-                        </div>
-                      );
-                    })()}
-
                     {/* Required Skills Section */}
                     <div className="mb-3">
                       <div className="text-[10.5px] font-bold uppercase tracking-widest text-slate-500 mb-1.5 flex items-center gap-1">
@@ -1036,7 +1237,7 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
 
                     {/* Action Buttons Toolbar */}
                     <div className="flex items-center justify-between gap-2 flex-wrap pt-2 border-t border-slate-100">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <button
                           onClick={() => handleCopyPrompt(prompt, activeTab)}
                           className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-orange-500 to-red-500 hover:from-orange-600 hover:to-red-600 text-white text-xs font-bold flex items-center gap-1.5 shadow-md shadow-orange-500/25 transition-all"
@@ -1046,7 +1247,27 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
                         </button>
 
                         <button
-                          onClick={() => onSaveFavorite(prompt)}
+                          onClick={() =>
+                            handleCopyAsMarkdown(
+                              [prompt],
+                              activeTab,
+                              `Single Prompt (${activeTab.toUpperCase()})`,
+                              prompt.id
+                            )
+                          }
+                          className={`px-3.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-all shadow-2xs cursor-pointer ${
+                            copiedMdId === prompt.id
+                              ? 'bg-emerald-50 border-emerald-300 text-emerald-700'
+                              : 'bg-orange-50/80 border-orange-300 text-orange-800 hover:bg-orange-100 hover:border-orange-400'
+                          }`}
+                          title="Copy this customized prompt formatted as a .md Markdown file directly to clipboard"
+                        >
+                          {copiedMdId === prompt.id ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <FileText className="w-3.5 h-3.5 text-orange-600" />}
+                          <span>{copiedMdId === prompt.id ? 'Copied .md!' : 'Copy as .md'}</span>
+                        </button>
+
+                        <button
+                          onClick={() => onSaveFavorite(effectivePrompt)}
                           className={`px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors ${
                             isFavorite(prompt.id)
                               ? 'bg-red-50 border-red-300 text-red-600'
@@ -1065,15 +1286,60 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
                               setExportDropdownPromptId(exportDropdownPromptId === prompt.id ? null : prompt.id);
                             }}
                             className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:border-orange-400 hover:text-orange-600 dark:hover:text-orange-400 flex items-center gap-1.5 transition-colors shadow-2xs"
-                            title="Export prompt to JSON or YAML"
+                            title="Export prompt to Markdown, JSON, or YAML"
                           >
                             <Download className="w-3.5 h-3.5" />
                             <span>Export</span>
                           </button>
 
                           {exportDropdownPromptId === prompt.id && (
-                            <div className="absolute left-0 sm:left-auto sm:right-0 bottom-full mb-1.5 w-60 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-2xl p-1.5 z-40 animate-in fade-in zoom-in-95 duration-100 text-xs">
-                              <div className="px-2 py-1 text-[10px] font-black uppercase text-slate-400 dark:text-slate-500 tracking-wider">
+                            <div className="absolute left-0 sm:left-auto sm:right-0 bottom-full mb-1.5 w-64 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-2xl p-1.5 z-40 animate-in fade-in zoom-in-95 duration-100 text-xs">
+                              <div className="px-2 py-1 text-[10px] font-black uppercase text-orange-600 tracking-wider">
+                                Markdown (.md)
+                              </div>
+                              <button
+                                onClick={() => {
+                                  handleCopyAsMarkdown(
+                                    [prompt],
+                                    activeTab,
+                                    `Single Prompt (${activeTab.toUpperCase()})`,
+                                    prompt.id
+                                  );
+                                  setExportDropdownPromptId(null);
+                                }}
+                                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-orange-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-medium transition-colors text-left"
+                              >
+                                <Copy className="w-3.5 h-3.5 text-orange-600" />
+                                <div>
+                                  <div className="font-bold">Copy .md to Clipboard</div>
+                                  <div className="text-[10px] text-slate-400">Formatted Markdown (active tab)</div>
+                                </div>
+                              </button>
+                              <button
+                                onClick={() => {
+                                  handleCopyAsMarkdown([prompt], 'all', 'All 4 Frameworks', prompt.id);
+                                  setExportDropdownPromptId(null);
+                                }}
+                                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-orange-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-medium transition-colors text-left"
+                              >
+                                <FileText className="w-3.5 h-3.5 text-amber-600" />
+                                <div>
+                                  <div className="font-bold">Copy All Frameworks .md</div>
+                                  <div className="text-[10px] text-slate-400">Full 4-framework Markdown bundle</div>
+                                </div>
+                              </button>
+                              <button
+                                onClick={() => handleQuickExportPrompt(prompt, 'markdown_playgrounds', activeTab)}
+                                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-orange-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-medium transition-colors text-left"
+                              >
+                                <Download className="w-3.5 h-3.5 text-orange-500" />
+                                <div>
+                                  <div className="font-bold">Download Markdown (.md)</div>
+                                  <div className="text-[10px] text-slate-400">Save .md file locally</div>
+                                </div>
+                              </button>
+
+                              <div className="px-2 py-1 text-[10px] font-black uppercase text-slate-400 dark:text-slate-500 tracking-wider mt-1 border-t border-slate-100 dark:border-slate-800 pt-1.5">
                                 Local Storage & Configs
                               </div>
                               <button
@@ -1149,9 +1415,31 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
                       </div>
 
                       {/* Advanced Tool Shortcuts */}
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {onGenerateSkill && (
+                          <button
+                            onClick={() =>
+                              onGenerateSkill({
+                                title: effectivePrompt.title,
+                                content: effectivePrompt.customNotes
+                                  ? `Custom Context:\n${effectivePrompt.customNotes}\n\n${activePromptText}`
+                                  : activePromptText,
+                                niche: effectivePrompt.niche,
+                                role: effectivePrompt.role,
+                                difficulty: effectivePrompt.difficulty,
+                                framework: activeTab.toUpperCase(),
+                              })
+                            }
+                            className="px-2.5 py-1.5 rounded-xl bg-orange-50/90 border border-orange-300 text-[11px] font-bold text-orange-800 hover:bg-orange-100 hover:border-orange-400 flex items-center gap-1 transition-colors shadow-2xs cursor-pointer"
+                            title="Convert this prompt into an installable Claude SKILL.md"
+                          >
+                            <Code2 className="w-3 h-3 text-orange-600" />
+                            <span>To Skill</span>
+                          </button>
+                        )}
+
                         <button
-                          onClick={() => onCustomizeInBuilder(prompt)}
+                          onClick={() => onCustomizeInBuilder(effectivePrompt)}
                           className="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-[11px] font-bold text-slate-700 hover:text-orange-600 hover:border-orange-300 flex items-center gap-1 transition-colors shadow-2xs"
                           title="Open in Smart Builder Wizard"
                         >
@@ -1160,7 +1448,7 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
                         </button>
 
                         <button
-                          onClick={() => onUseInAutomation(prompt)}
+                          onClick={() => onUseInAutomation(effectivePrompt)}
                           className="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-[11px] font-bold text-slate-700 hover:text-emerald-600 hover:border-emerald-300 flex items-center gap-1 transition-colors shadow-2xs"
                           title="Generate n8n/Make Workflow"
                         >
@@ -1169,7 +1457,7 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
                         </button>
 
                         <button
-                          onClick={() => onTestInPlayground(prompt)}
+                          onClick={() => onTestInPlayground(effectivePrompt)}
                           className="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-[11px] font-bold text-slate-700 hover:text-purple-600 hover:border-purple-300 flex items-center gap-1 transition-colors shadow-2xs"
                           title="Test Live in Agent Playground"
                         >

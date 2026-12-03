@@ -12,6 +12,73 @@ export interface GenerateResult {
   error?: string;
 }
 
+export interface SkillTestCase {
+  num: number;
+  label: string;
+  input: string;
+  expected: string;
+  pass_condition: string;
+}
+
+export interface GeneratedSkillSpec {
+  skillName: string;
+  skillPurpose: string;
+  skillTrigger: string;
+  skillLevel: 'simple' | 'standard' | 'advanced' | 'expert';
+  outputFormat: 'markdown' | 'code' | 'json' | 'file' | 'steps' | 'mixed';
+  workflowSteps: string[];
+  edgeCases: string[];
+  toolsNeeded: string[];
+  dontsList: string[];
+  examplePair: string;
+  testCases: SkillTestCase[];
+}
+
+export interface GenerateSkillRequest {
+  rawPrompt: string;
+  title?: string;
+  niche?: string;
+  role?: string;
+  difficulty?: string;
+  targetLevel?: 'simple' | 'standard' | 'advanced' | 'expert';
+}
+
+export interface GenerateSkillResponse {
+  skill: GeneratedSkillSpec;
+  model: string;
+}
+
+export async function generateSkillFromPrompt(
+  request: GenerateSkillRequest
+): Promise<GenerateSkillResponse> {
+  const response = await fetch('/api/gemini/generate-skill', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(request),
+  });
+
+  let data: any = null;
+  try {
+    data = await response.json();
+  } catch {
+    // Non-JSON error body
+  }
+
+  if (!response.ok) {
+    throw new Error(
+      data?.error || `Skill generation failed (HTTP ${response.status}).`
+    );
+  }
+
+  if (!data?.skill) {
+    throw new Error('Server returned an invalid skill specification.');
+  }
+
+  return data as GenerateSkillResponse;
+}
+
 export async function generateAIContent(options: GenerateOptions): Promise<GenerateResult> {
   try {
     const response = await fetch('/api/gemini/generate', {

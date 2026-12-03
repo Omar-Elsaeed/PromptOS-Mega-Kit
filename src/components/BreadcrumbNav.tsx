@@ -24,7 +24,8 @@ import {
   Sparkles,
   Compass,
   Sliders,
-  Share2
+  Share2,
+  Smartphone
 } from 'lucide-react';
 import { TabType } from '../types';
 
@@ -192,6 +193,14 @@ const TAB_METADATA: Record<TabType, TabMeta> = {
     label: 'Strategic Blueprint',
     icon: HelpCircle,
     subCategoryDefault: 'AI Adoption Roadmap'
+  },
+  carousel: {
+    categoryId: 'ecosystem',
+    categoryLabel: 'Ecosystem & Ops',
+    categoryIcon: Globe,
+    label: 'Viral Carousels',
+    icon: Smartphone,
+    subCategoryDefault: '1080×1080 Slide Designer'
   }
 };
 
@@ -219,7 +228,8 @@ const SIBLING_TABS: Record<string, { id: TabType; label: string }[]> = {
     { id: 'community', label: 'Community Hub' },
     { id: 'knowledge', label: 'Knowledge Portal' },
     { id: 'store', label: 'Prompt Store' },
-    { id: 'blueprint', label: 'Strategic Blueprint' }
+    { id: 'blueprint', label: 'Strategic Blueprint' },
+    { id: 'carousel', label: 'Viral Carousels' }
   ]
 };
 

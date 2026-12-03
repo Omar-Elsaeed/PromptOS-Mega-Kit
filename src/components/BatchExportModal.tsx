@@ -21,7 +21,8 @@ import {
   ExportFormat,
   ExportCategory,
   generatePromptExport,
-  triggerFileDownload
+  triggerFileDownload,
+  copyTextToClipboard
 } from '../utils/promptExporters';
 
 interface BatchExportModalProps {
@@ -85,9 +86,9 @@ export const BatchExportModal: React.FC<BatchExportModalProps> = ({
     }
   };
 
-  const handleCopyToClipboard = () => {
+  const handleCopyToClipboard = async () => {
     if (!currentExport) return;
-    navigator.clipboard.writeText(currentExport.content);
+    await copyTextToClipboard(currentExport.content);
     setCopiedSuccess(true);
     setTimeout(() => setCopiedSuccess(false), 2500);
   };
@@ -501,10 +502,16 @@ export const BatchExportModal: React.FC<BatchExportModalProps> = ({
             <button
               onClick={handleCopyToClipboard}
               disabled={count === 0}
-              className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300 transition-colors flex items-center gap-1.5"
+              className="px-3.5 py-2 rounded-xl border border-orange-200 dark:border-orange-800 bg-orange-50/70 dark:bg-orange-950/40 hover:bg-orange-100 dark:hover:bg-orange-900/50 text-xs font-bold text-orange-800 dark:text-orange-300 transition-colors flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
             >
-              <Copy className="w-3.5 h-3.5 text-slate-500" />
-              <span>Copy</span>
+              {copiedSuccess ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5 text-orange-600" />}
+              <span>
+                {copiedSuccess
+                  ? 'Copied!'
+                  : format === 'markdown_playgrounds'
+                  ? 'Copy .md to Clipboard'
+                  : 'Copy to Clipboard'}
+              </span>
             </button>
 
             <button

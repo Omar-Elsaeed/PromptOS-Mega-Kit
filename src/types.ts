@@ -19,7 +19,8 @@ export type TabType =
   | 'community'
   | 'knowledge'
   | 'store'
-  | 'blueprint';
+  | 'blueprint'
+  | 'carousel';
 
 export interface PromptItem {
   id: string;
@@ -39,6 +40,9 @@ export interface PromptItem {
   skills?: SkillItem[];
   vibeAgent?: string;
   expansionCard?: any;
+  customNotes?: string;
+  isCustomized?: boolean;
+  customizedByFramework?: Partial<Record<'gepa' | 'fable5' | 'gepaplus' | 'ninestep', string>>;
 }
 
 export interface SkillItem {

@@ -32,7 +32,8 @@ import {
   Radio,
   Pin,
   TrendingUp,
-  Terminal
+  Terminal,
+  Smartphone
 } from 'lucide-react';
 import { TabType } from '../types';
 
@@ -210,6 +211,15 @@ const ALL_NAV_CATEGORIES: NavCategory[] = [
         label: 'Strategic Blueprint',
         description: 'Executive AI adoption roadmap',
         icon: HelpCircle
+      },
+      {
+        id: 'carousel',
+        label: 'Viral Carousels',
+        description: '1080×1080 & 4:5 slide designer',
+        icon: Smartphone,
+        badge: 'VIRAL',
+        badgeColor: 'bg-orange-50 text-orange-700 border-orange-200 dark:bg-orange-950/60 dark:text-orange-300 dark:border-orange-800',
+        isHot: true
       }
     ]
   }

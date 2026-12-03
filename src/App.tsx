@@ -10,7 +10,7 @@ import { EvalsStudio } from './components/EvalsStudio';
 import { FineTuningStudio } from './components/FineTuningStudio';
 import { AutomationBuilder } from './components/AutomationBuilder';
 import { AgentBlueprintBuilder } from './components/AgentBlueprintBuilder';
-import { ClaudeSkillStudio } from './components/ClaudeSkillStudio';
+import { ClaudeSkillStudio, PromptToSkillPayload } from './components/ClaudeSkillStudio';
 import { ModelCompareStudio } from './components/ModelCompareStudio';
 import { AgentPlayground } from './components/AgentPlayground';
 import { CommunityHub } from './components/CommunityHub';
@@ -27,12 +27,13 @@ import { BreadcrumbNav } from './components/BreadcrumbNav';
 import { AnalyzeWebsiteModal } from './components/AnalyzeWebsiteModal';
 import { SettingsModal } from './components/SettingsModal';
 import { CheckCircle2, Copy } from 'lucide-react';
+import { CarouselStudio } from './components/CarouselStudio';
 import { Analytics } from '@vercel/analytics/react';
 
 const VALID_TABS: TabType[] = [
   'library', 'fable5', 'builder', 'bedrock', 'langchain', 'crewai',
   'evals', 'finetuning', 'automation', 'agents', 'skills', 'compare',
-  'playground', 'community', 'knowledge', 'store', 'blueprint'
+  'playground', 'community', 'knowledge', 'store', 'blueprint', 'carousel'
 ];
 
 export default function App() {
@@ -80,6 +81,7 @@ export default function App() {
 
   // Cross-component handoff states
   const [targetPromptForPlayground, setTargetPromptForPlayground] = useState<PromptItem | null>(null);
+  const [targetPromptForSkill, setTargetPromptForSkill] = useState<PromptToSkillPayload | null>(null);
   const [targetSkillId, setTargetSkillId] = useState<string | undefined>(undefined);
   const [builderInitialNiche, setBuilderInitialNiche] = useState<string>('AI Engineering');
   const [builderMode, setBuilderMode] = useState<'quick' | 'pro'>('quick');
@@ -251,6 +253,12 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleGenerateSkillFromPrompt = (payload: PromptToSkillPayload) => {
+    setTargetPromptForSkill(payload);
+    setActiveTab('skills');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   return (
     <div className="min-h-screen bg-[#fafafc] text-slate-900 flex flex-col font-sans transition-colors duration-200 selection:bg-orange-500/20 selection:text-orange-900">
       {/* Navigation Bar */}
@@ -365,6 +373,7 @@ export default function App() {
                   onUseInAutomation={handleUseInAutomation}
                   onTestInPlayground={handleTestInPlayground}
                   onSelectSkill={handleSelectSkill}
+                  onGenerateSkill={handleGenerateSkillFromPrompt}
                   searchQuery={globalSearchQuery}
                   onSearchChange={setGlobalSearchQuery}
                   selectedNiche={selectedLibraryNiche}
@@ -409,7 +418,15 @@ export default function App() {
             {activeTab === 'finetuning' && <FineTuningStudio onCopy={handleCopy} />}
             {activeTab === 'automation' && <AutomationBuilder onCopy={handleCopy} />}
             {activeTab === 'agents' && <AgentBlueprintBuilder onCopy={handleCopy} />}
-            {activeTab === 'skills' && <ClaudeSkillStudio onCopy={handleCopy} initialSkillId={targetSkillId} />}
+            {activeTab === 'skills' && (
+              <ClaudeSkillStudio
+                onCopy={handleCopy}
+                onNotify={showToast}
+                initialSkillId={targetSkillId}
+                initialPrompt={targetPromptForSkill}
+                onClearInitialPrompt={() => setTargetPromptForSkill(null)}
+              />
+            )}
             {activeTab === 'compare' && (
               <ModelCompareStudio
                 onCopy={handleCopy}
@@ -421,6 +438,7 @@ export default function App() {
             {activeTab === 'knowledge' && <KnowledgePortal onCopy={handleCopy} />}
             {activeTab === 'store' && <PromptStore onCopy={handleCopy} />}
             {activeTab === 'blueprint' && <StrategicBlueprint onCopy={handleCopy} />}
+            {activeTab === 'carousel' && <CarouselStudio onCopy={handleCopy} />}
           </main>
 
           {/* Footer */}

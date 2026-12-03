@@ -66,6 +66,7 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
               <li><button onClick={() => onNavigate('community')} className="hover:text-rose-600 transition-colors">Community Hub</button></li>
               <li><button onClick={() => onNavigate('knowledge')} className="hover:text-orange-600 transition-colors">Knowledge Base</button></li>
               <li><button onClick={() => onNavigate('blueprint')} className="hover:text-amber-600 transition-colors">$50K Strategic Plan</button></li>
+              <li><button onClick={() => onNavigate('carousel')} className="hover:text-orange-600 font-bold text-orange-600 transition-colors">Viral Carousel Studio</button></li>
             </ul>
           </div>
         </div>

@@ -24,6 +24,7 @@ export interface ExportOptions {
   framework?: 'all' | 'gepa' | 'fable5' | 'gepaplus' | 'ninestep';
   includeMetadata?: boolean;
   systemPromptPrefix?: string;
+  customLabel?: string;
 }
 
 export interface ExportResult {
@@ -115,13 +116,26 @@ export function serializeToYaml(data: any, indentLevel = 0): string {
 }
 
 /**
- * Resolves the primary prompt text for a prompt item based on the selected framework
+ * Resolves the effective prompt text for a single framework, prioritizing user customizations
+ * and authored expansion card templates over procedural fallbacks.
  */
-export function getPromptTextForFramework(
+export function resolveFrameworkPromptText(
   p: PromptItem,
-  framework: 'all' | 'gepa' | 'fable5' | 'gepaplus' | 'ninestep' = 'all'
+  fw: 'gepa' | 'fable5' | 'gepaplus' | 'ninestep'
 ): string {
-  switch (framework) {
+  const customOverride = p.customizedByFramework?.[fw];
+  if (customOverride && customOverride.trim()) {
+    return customOverride;
+  }
+
+  if (p.expansionCard?.frameworks) {
+    if (fw === 'gepa' && p.expansionCard.frameworks.gepa6Block) return p.expansionCard.frameworks.gepa6Block;
+    if (fw === 'fable5' && p.expansionCard.frameworks.rubenFales5) return p.expansionCard.frameworks.rubenFales5;
+    if (fw === 'gepaplus' && p.expansionCard.frameworks.gepaPlus) return p.expansionCard.frameworks.gepaPlus;
+    if (fw === 'ninestep' && p.expansionCard.frameworks.nineStep) return p.expansionCard.frameworks.nineStep;
+  }
+
+  switch (fw) {
     case 'gepa':
       return buildGEPAPrompt(p.title, p.niche, p.role, p.difficulty);
     case 'fable5':
@@ -129,10 +143,33 @@ export function getPromptTextForFramework(
     case 'gepaplus':
       return buildGEPAPlusPrompt(p.title, p.niche, p.role, p.difficulty);
     case 'ninestep':
-    case 'all':
     default:
       return buildNineStepPrompt(p.title, p.niche, p.role, p.difficulty);
   }
+}
+
+/**
+ * Resolves the primary prompt text for a prompt item based on the selected framework
+ */
+export function getPromptTextForFramework(
+  p: PromptItem,
+  framework: 'all' | 'gepa' | 'fable5' | 'gepaplus' | 'ninestep' = 'all'
+): string {
+  if (framework === 'all') {
+    return resolveFrameworkPromptText(p, 'ninestep');
+  }
+  return resolveFrameworkPromptText(p, framework);
+}
+
+/**
+ * Computes a safe Markdown code fence that won't collide with backticks inside the prompt body
+ */
+function getSafeMarkdownFence(content: string): string {
+  let fence = '```';
+  while (content.includes(fence)) {
+    fence += '`';
+  }
+  return fence;
 }
 
 /**
@@ -189,11 +226,11 @@ export function generatePromptExport(
       promptsCount: count,
       targetFramework: framework,
       prompts: selectedPrompts.map((p, idx) => {
-        const gepa = buildGEPAPrompt(p.title, p.niche, p.role, p.difficulty);
-        const fable5 = buildFable5Prompt(p.title, p.niche, p.role, p.difficulty);
-        const gepaplus = buildGEPAPlusPrompt(p.title, p.niche, p.role, p.difficulty);
-        const ninestep = buildNineStepPrompt(p.title, p.niche, p.role, p.difficulty);
-        const skills = getSkillsForNiche(p.niche, p.difficulty, parseInt(p.id.replace('c', '')) || 1);
+        const gepa = resolveFrameworkPromptText(p, 'gepa');
+        const fable5 = resolveFrameworkPromptText(p, 'fable5');
+        const gepaplus = resolveFrameworkPromptText(p, 'gepaplus');
+        const ninestep = resolveFrameworkPromptText(p, 'ninestep');
+        const skills = getSkillsForNiche(p.niche, p.difficulty, parseInt(p.id.replace(/\D/g, '')) || 1);
 
         return {
           id: p.id,
@@ -204,6 +241,8 @@ export function generatePromptExport(
           difficulty: p.difficulty,
           framework: p.framework,
           downloads: p.downloads,
+          isCustomized: Boolean(p.isCustomized),
+          customNotes: p.customNotes || undefined,
           requiredSkills: skills,
           promptText: getPromptTextForFramework(p, framework),
           variants: {
@@ -233,11 +272,11 @@ export function generatePromptExport(
       prompts_count: count,
       target_framework: framework,
       prompts: selectedPrompts.map((p, idx) => {
-        const gepa = buildGEPAPrompt(p.title, p.niche, p.role, p.difficulty);
-        const fable5 = buildFable5Prompt(p.title, p.niche, p.role, p.difficulty);
-        const gepaplus = buildGEPAPlusPrompt(p.title, p.niche, p.role, p.difficulty);
-        const ninestep = buildNineStepPrompt(p.title, p.niche, p.role, p.difficulty);
-        const skills = getSkillsForNiche(p.niche, p.difficulty, parseInt(p.id.replace('c', '')) || 1);
+        const gepa = resolveFrameworkPromptText(p, 'gepa');
+        const fable5 = resolveFrameworkPromptText(p, 'fable5');
+        const gepaplus = resolveFrameworkPromptText(p, 'gepaplus');
+        const ninestep = resolveFrameworkPromptText(p, 'ninestep');
+        const skills = getSkillsForNiche(p.niche, p.difficulty, parseInt(p.id.replace(/\D/g, '')) || 1);
 
         return {
           id: p.id,
@@ -247,7 +286,9 @@ export function generatePromptExport(
           role: p.role,
           difficulty: p.difficulty,
           framework: p.framework,
-          required_skills: skills,
+          is_customized: Boolean(p.isCustomized),
+          custom_notes: p.customNotes || undefined,
+          required_skills: skills.map(s => s.name),
           prompt: getPromptTextForFramework(p, framework),
           variants: framework === 'all' ? {
             ninestep,
@@ -384,58 +425,128 @@ export function generatePromptExport(
     };
   }
 
-  // 7. Markdown Playground
+  // 7. Properly Formatted Markdown (.md) Document
   if (options.format === 'markdown_playgrounds') {
-    let md = `# PromptOS Master Prompts Export\n\n`;
+    const frameworkLabelMap: Record<string, string> = {
+      all: 'All 4 Production Frameworks',
+      ninestep: '9-Step Cognitive Mediation',
+      gepa: 'GEPA 6-Block Classic',
+      fable5: 'Ruben Hassid Fable 5 (11-Block)',
+      gepaplus: 'GEPA⁺ Unified Architecture'
+    };
+
+    const customizedCount = selectedPrompts.filter(p => p.isCustomized || p.customNotes || p.customizedByFramework).length;
+
+    let md = `# PromptOS MegaKit — Customized Prompt Export\n\n`;
     md += `> **Exported:** ${new Date().toLocaleString()}  \n`;
-    md += `> **Count:** ${count} Prompts  \n`;
-    md += `> **Framework Filter:** ${framework.toUpperCase()}  \n\n`;
+    md += `> **Total Prompts:** ${count}  \n`;
+    md += `> **Framework:** ${frameworkLabelMap[framework] || framework.toUpperCase()}  \n`;
+    if (options.customLabel) {
+      md += `> **Filter / Selection:** ${options.customLabel}  \n`;
+    }
+    if (customizedCount > 0) {
+      md += `> **Customized Items:** ${customizedCount}  \n`;
+    }
+    md += `\n`;
 
-    md += `## Table of Contents\n\n`;
+    if (count > 1) {
+      md += `## Table of Contents\n\n`;
+      selectedPrompts.forEach((p, idx) => {
+        const headingText = `${idx + 1}. ${p.title}`;
+        const anchor = headingText
+          .toLowerCase()
+          .replace(/[^\w\s-]/g, '')
+          .trim()
+          .replace(/\s+/g, '-');
+        const customBadge = p.isCustomized ? ' *(Customized)*' : '';
+        md += `${idx + 1}. [${p.title}](#${anchor}) — *${p.niche} · ${p.difficulty}*${customBadge}\n`;
+      });
+      md += `\n---\n\n`;
+    }
+
     selectedPrompts.forEach((p, idx) => {
-      const anchor = p.title.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-      md += `${idx + 1}. [${p.title}](#${anchor}) — *${p.niche} (${p.difficulty})*\n`;
-    });
-    md += `\n---\n\n`;
+      const gepa = resolveFrameworkPromptText(p, 'gepa');
+      const fable5 = resolveFrameworkPromptText(p, 'fable5');
+      const gepaplus = resolveFrameworkPromptText(p, 'gepaplus');
+      const ninestep = resolveFrameworkPromptText(p, 'ninestep');
+      const skills = getSkillsForNiche(p.niche, p.difficulty, parseInt(p.id.replace(/\D/g, '')) || 1);
+      const skillNames = skills.slice(0, 4).map(s => s.name).join(', ');
+      const isCustom = Boolean(p.isCustomized || p.customNotes || p.customizedByFramework);
 
-    selectedPrompts.forEach((p, idx) => {
-      const gepa = buildGEPAPrompt(p.title, p.niche, p.role, p.difficulty);
-      const fable5 = buildFable5Prompt(p.title, p.niche, p.role, p.difficulty);
-      const gepaplus = buildGEPAPlusPrompt(p.title, p.niche, p.role, p.difficulty);
-      const ninestep = buildNineStepPrompt(p.title, p.niche, p.role, p.difficulty);
-      const skills = getSkillsForNiche(p.niche, p.difficulty, parseInt(p.id.replace('c', '')) || 1);
-
-      md += `## ${idx + 1}. ${p.title}\n\n`;
+      const headingPrefix = count > 1 ? `## ${idx + 1}. ` : `## `;
+      md += `${headingPrefix}${p.title}\n\n`;
 
       if (includeMetadata) {
         md += `| Attribute | Details |\n`;
         md += `| :--- | :--- |\n`;
+        md += `| **Prompt ID** | \`${p.id}\` |\n`;
         md += `| **Niche** | ${p.niche} |\n`;
         md += `| **Role / Persona** | ${p.role} |\n`;
         md += `| **Complexity** | ${p.difficulty} |\n`;
-        md += `| **Recommended Skills** | ${skills.slice(0, 4).join(', ')} |\n\n`;
+        md += `| **Status** | ${isCustom ? 'Customized' : 'Verified Standard'} |\n`;
+        if (skillNames) {
+          md += `| **Recommended Skills** | ${skillNames} |\n`;
+        }
+        md += `\n`;
       }
+
+      if (p.customNotes && p.customNotes.trim()) {
+        md += `> **Custom Context & Instructions:**  \n> ${p.customNotes.trim().replace(/\n/g, '\n> ')}\n\n`;
+      }
+
+      const emitFence = (label: string, body: string) => {
+        const fence = getSafeMarkdownFence(body);
+        md += `### ${label}\n\n${fence}markdown\n${body.trim()}\n${fence}\n\n`;
+      };
 
       if (framework === 'all') {
-        md += `### 9-Step Cognitive Mediation Framework\n\n\`\`\`markdown\n${ninestep}\n\`\`\`\n\n`;
-        md += `### Ruben Hassid Fable 5 Framework\n\n\`\`\`markdown\n${fable5}\n\`\`\`\n\n`;
-        md += `### GEPA Classic 6-Block Framework\n\n\`\`\`markdown\n${gepa}\n\`\`\`\n\n`;
-        md += `### GEPA⁺ Unified Architecture\n\n\`\`\`markdown\n${gepaplus}\n\`\`\`\n\n`;
+        emitFence('9-Step Cognitive Mediation Framework', ninestep);
+        emitFence('Ruben Hassid Fable 5 Framework (11-Block)', fable5);
+        emitFence('GEPA Classic 6-Block Framework', gepa);
+        emitFence('GEPA⁺ Unified Architecture', gepaplus);
       } else if (framework === 'ninestep') {
-        md += `\`\`\`markdown\n${ninestep}\n\`\`\`\n\n`;
+        emitFence('9-Step Cognitive Mediation Framework', ninestep);
       } else if (framework === 'fable5') {
-        md += `\`\`\`markdown\n${fable5}\n\`\`\`\n\n`;
+        emitFence('Ruben Hassid Fable 5 Framework (11-Block)', fable5);
       } else if (framework === 'gepaplus') {
-        md += `\`\`\`markdown\n${gepaplus}\n\`\`\`\n\n`;
+        emitFence('GEPA⁺ Unified Architecture', gepaplus);
       } else {
-        md += `\`\`\`markdown\n${gepa}\n\`\`\`\n\n`;
+        emitFence('GEPA Classic 6-Block Framework', gepa);
       }
 
-      md += `---\n\n`;
+      if (includeMetadata && p.expansionCard?.deepModules) {
+        const dm = p.expansionCard.deepModules;
+        md += `### Operational Runbook & Commercial Packaging\n\n`;
+        if (Array.isArray(dm.fastStart7DayPlan) && dm.fastStart7DayPlan.length > 0) {
+          md += `#### 7-Day Launch Plan\n`;
+          dm.fastStart7DayPlan.forEach((step: string, sIdx: number) => {
+            md += `${sIdx + 1}. ${step}\n`;
+          });
+          md += `\n`;
+        }
+        if (Array.isArray(dm.commonMistakes) && dm.commonMistakes.length > 0) {
+          md += `#### Critical Failure Modes to Avoid\n`;
+          dm.commonMistakes.forEach((m: string) => {
+            md += `- ${m}\n`;
+          });
+          md += `\n`;
+        }
+        if (Array.isArray(dm.pricingPackaging) && dm.pricingPackaging.length > 0) {
+          md += `#### Commercial Pricing Tiers (USD)\n`;
+          dm.pricingPackaging.forEach((tier: string) => {
+            md += `- ${tier}\n`;
+          });
+          md += `\n`;
+        }
+      }
+
+      if (idx < selectedPrompts.length - 1) {
+        md += `---\n\n`;
+      }
     });
 
     return {
-      content: md,
+      content: md.trimEnd() + '\n',
       filename: `${baseFilename}.md`,
       mimeType: 'text/markdown;charset=utf-8',
       count
@@ -458,6 +569,36 @@ export function generatePromptExport(
     mimeType: 'text/plain;charset=utf-8',
     count
   };
+}
+
+/**
+ * Copies text reliably to the user's clipboard with textarea fallback
+ */
+export async function copyTextToClipboard(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fallback below
+  }
+
+  try {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.left = '-9999px';
+    textarea.style.top = '-9999px';
+    document.body.appendChild(textarea);
+    textarea.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(textarea);
+    return ok;
+  } catch {
+    return false;
+  }
 }
 
 /**

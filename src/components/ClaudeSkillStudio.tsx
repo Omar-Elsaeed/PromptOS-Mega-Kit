@@ -1,38 +1,72 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Sparkles,
   Copy,
   Check,
   Download,
-  ShieldCheck,
-  FileText,
   CheckCircle2,
-  ArrowRight,
   Bot,
-  Layers,
-  Terminal,
-  Zap,
-  HelpCircle,
-  Play,
-  RotateCw,
-  Search,
-  BookOpen,
-  Sliders,
-  CheckSquare,
-  Loader2
+  Loader2,
+  Wand2,
+  AlertCircle,
+  X,
+  FileText
 } from 'lucide-react';
 import { SG_TEMPLATES, SkillTemplate } from '../data/skillTemplates';
 import { CAPABILITIES } from '../data/capabilities';
-import { CapabilityItem } from '../types';
-import { generateAIContent } from '../utils/api';
+import { generateSkillFromPrompt, GeneratedSkillSpec, SkillTestCase } from '../utils/api';
+
+export interface PromptToSkillPayload {
+  title: string;
+  content: string;
+  niche?: string;
+  role?: string;
+  difficulty?: string;
+  framework?: string;
+}
 
 interface ClaudeSkillStudioProps {
   onCopy: (text: string, title: string) => void;
+  onNotify?: (message: string) => void;
   initialSkillId?: string;
+  initialPrompt?: PromptToSkillPayload | null;
+  onClearInitialPrompt?: () => void;
 }
 
-export const ClaudeSkillStudio: React.FC<ClaudeSkillStudioProps> = ({ onCopy, initialSkillId }) => {
+const SAMPLE_PROMPT_FOR_SKILL = `## ROLE
+You are a Principal B2B SaaS Pricing & Packaging Strategist.
+
+## TASK
+Audit the user's current SaaS pricing page or tier table and deliver a prioritized restructuring plan to increase Net Dollar Retention (NDR) and Annual Contract Value (ACV).
+
+## REASONING
+1. Identify value metric misalignment (seats vs usage vs outcome).
+2. Diagnose tier cannibalization, decoy gaps, and missing enterprise fences.
+3. Propose a 3-tier Good/Better/Best architecture with exact anchoring math.
+
+## STOP CONDITIONS
+- Never suggest generic "lower your prices" advice without elasticity math.
+- Flag missing ARPU or churn inputs explicitly with [REQUIRED: metric].
+
+## OUTPUT
+Deliver a Markdown audit with: Executive Diagnosis, Tier Redesign Table, Migration Risk Checklist, and 14-Day A/B Test Plan.`;
+
+export const ClaudeSkillStudio: React.FC<ClaudeSkillStudioProps> = ({
+  onCopy,
+  onNotify,
+  initialSkillId,
+  initialPrompt,
+  onClearInitialPrompt,
+}) => {
   const [studioMode, setStudioMode] = useState<'builder' | 'capabilities'>('builder');
+
+  // Prompt-to-Skill Converter State
+  const [sourcePromptText, setSourcePromptText] = useState('');
+  const [sourcePromptMeta, setSourcePromptMeta] = useState<Omit<PromptToSkillPayload, 'content'> | null>(null);
+  const [isGeneratingFromPrompt, setIsGeneratingFromPrompt] = useState(false);
+  const [generationError, setGenerationError] = useState<string | null>(null);
+  const [generationSuccess, setGenerationSuccess] = useState<string | null>(null);
+  const lastProcessedPromptRef = useRef<PromptToSkillPayload | null>(null);
 
   // Skill Form State
   const [skillName, setSkillName] = useState('cold-email-drafter');
@@ -44,6 +78,7 @@ export const ClaudeSkillStudio: React.FC<ClaudeSkillStudioProps> = ({ onCopy, in
   );
   const [outputFormat, setOutputFormat] = useState('markdown');
   const [skillLevel, setSkillLevel] = useState<'simple' | 'standard' | 'advanced' | 'expert'>('standard');
+  const [customWorkflowSteps, setCustomWorkflowSteps] = useState('');
   const [edgeCases, setEdgeCases] = useState(
     'Missing contact name → use generic opener\nB2C vs B2B → adjust formality\nFollow-up vs cold → different structure'
   );
@@ -52,56 +87,81 @@ export const ClaudeSkillStudio: React.FC<ClaudeSkillStudioProps> = ({ onCopy, in
   );
   const [toolsNeeded, setToolsNeeded] = useState('web_search');
   const [dontsList, setDontsList] = useState(
-    'Never invent company details not provided. Never exceed 200 words for the main email. Never use aggressive or spammy sales language.'
+    'Never invent company details not provided.\nNever exceed 200 words for the main email.\nNever use aggressive or spammy sales language.'
   );
+  const [customTestCases, setCustomTestCases] = useState<SkillTestCase[] | null>(null);
 
   // Active Output Subtab
   const [outputSubTab, setOutputSubTab] = useState<'skill' | 'tests' | 'guide'>('skill');
   const [copied, setCopied] = useState(false);
   const [isSynthesizingSkill, setIsSynthesizingSkill] = useState(false);
 
+  const applyGeneratedSkill = (skill: GeneratedSkillSpec, model: string, sourceLabel: string) => {
+    setSkillName(skill.skillName);
+    setSkillPurpose(skill.skillPurpose);
+    setSkillTrigger(skill.skillTrigger);
+    setSkillLevel(skill.skillLevel);
+    setOutputFormat(skill.outputFormat);
+    setCustomWorkflowSteps(skill.workflowSteps.join('\n'));
+    setEdgeCases(skill.edgeCases.join('\n'));
+    setToolsNeeded(skill.toolsNeeded.join(', '));
+    setDontsList(skill.dontsList.join('\n'));
+    setExamplePair(skill.examplePair);
+    setCustomTestCases(skill.testCases.length > 0 ? skill.testCases : null);
+    setOutputSubTab('skill');
+    setGenerationError(null);
+    setGenerationSuccess(
+      `Generated "${skill.skillName}/SKILL.md" from ${sourceLabel} (${skill.workflowSteps.length} workflow steps, ${skill.testCases.length} test cases via ${model}).`
+    );
+    if (onNotify) {
+      onNotify(`Generated SKILL.md: ${skill.skillName}`);
+    }
+  };
+
+  const runPromptToSkillGeneration = async (
+    rawPrompt: string,
+    meta?: Omit<PromptToSkillPayload, 'content'> | null
+  ) => {
+    const trimmed = rawPrompt.trim();
+    if (trimmed.length < 5) {
+      setGenerationError('Paste a prompt (at least 5 characters) to convert it into a SKILL.md specification.');
+      return;
+    }
+
+    setIsGeneratingFromPrompt(true);
+    setGenerationError(null);
+    setGenerationSuccess(null);
+
+    try {
+      const { skill, model } = await generateSkillFromPrompt({
+        rawPrompt: trimmed,
+        title: meta?.title,
+        niche: meta?.niche,
+        role: meta?.role,
+        difficulty: meta?.difficulty,
+      });
+      applyGeneratedSkill(skill, model, meta?.title ? `"${meta.title}"` : 'your prompt');
+    } catch (err: any) {
+      setGenerationError(err?.message || 'Failed to generate skill from prompt.');
+    } finally {
+      setIsGeneratingFromPrompt(false);
+    }
+  };
+
   const handleAiSynthesizeSkill = async () => {
     if (!skillPurpose.trim()) return;
     setIsSynthesizingSkill(true);
+    setGenerationError(null);
+    setGenerationSuccess(null);
+
     try {
-      const prompt = `You are a Principal AI Agent & Anthropic Claude Skill Architect.
-Based on the following skill purpose, generate the complete, production-grade SKILL.md specification fields:
-SKILL PURPOSE: "${skillPurpose}"
-
-Output strict JSON only (no markdown, no backticks, no code fences):
-{
-  "skillName": "kebab-case-name",
-  "skillTrigger": "Clear trigger description for when Claude or Agent should invoke this skill",
-  "skillLevel": "standard" | "advanced" | "expert",
-  "outputFormat": "markdown" | "json" | "structured",
-  "edgeCases": "Line-separated list of 3 edge case handling rules",
-  "toolsNeeded": "e.g. web_search, file_read, bash",
-  "dontsList": "Line-separated list of 3 explicit negative constraints / stop conditions",
-  "examplePair": "Input: [Realistic user input]\\nOutput: [High quality gold standard response]"
-}`;
-
-      const res = await generateAIContent({
-        prompt,
-        systemInstruction: 'You are an Anthropic Claude Skill engineering specialist. Output strictly valid JSON without code fences or preamble.',
-        temperature: 0.2
+      const { skill, model } = await generateSkillFromPrompt({
+        rawPrompt: `Skill Purpose: ${skillPurpose.trim()}${skillTrigger.trim() ? `\nTrigger Context: ${skillTrigger.trim()}` : ''}`,
+        targetLevel: skillLevel,
       });
-
-      const cleaned = res.text?.replace(/```json?/g, '').replace(/```/g, '').trim();
-      const match = cleaned?.match(/\{[\s\S]*\}/);
-      if (match) {
-        const parsed = JSON.parse(match[0]);
-        if (parsed.skillName) setSkillName(parsed.skillName.toLowerCase().replace(/\s+/g, '-'));
-        if (parsed.skillTrigger) setSkillTrigger(parsed.skillTrigger);
-        if (parsed.skillLevel) setSkillLevel(parsed.skillLevel.toLowerCase());
-        if (parsed.outputFormat) setOutputFormat(parsed.outputFormat.toLowerCase());
-        if (parsed.edgeCases) setEdgeCases(parsed.edgeCases);
-        if (parsed.toolsNeeded) setToolsNeeded(parsed.toolsNeeded);
-        if (parsed.dontsList) setDontsList(parsed.dontsList);
-        if (parsed.examplePair) setExamplePair(parsed.examplePair);
-      }
-      onCopy('', 'Claude Skill Architecture Synthesized');
-    } catch (err) {
-      console.error('Failed to synthesize skill with AI:', err);
+      applyGeneratedSkill(skill, model, 'your skill description');
+    } catch (err: any) {
+      setGenerationError(err?.message || 'Failed to synthesize skill architecture.');
     } finally {
       setIsSynthesizingSkill(false);
     }
@@ -114,12 +174,34 @@ Output strict JSON only (no markdown, no backticks, no code fences):
   // Handle initialSkillId if passed
   useEffect(() => {
     if (initialSkillId) {
-      const match = SG_TEMPLATES.find((t) => t.name_val === initialSkillId || t.name.toLowerCase().includes(initialSkillId.toLowerCase()));
+      const match = SG_TEMPLATES.find(
+        (t) =>
+          t.name_val === initialSkillId ||
+          t.name.toLowerCase().includes(initialSkillId.toLowerCase())
+      );
       if (match) {
         handleLoadTemplate(match);
       }
     }
   }, [initialSkillId]);
+
+  // Handle 1-click handoff from Prompt Library
+  useEffect(() => {
+    if (initialPrompt && initialPrompt !== lastProcessedPromptRef.current) {
+      lastProcessedPromptRef.current = initialPrompt;
+      setStudioMode('builder');
+      setSourcePromptText(initialPrompt.content);
+      const meta = {
+        title: initialPrompt.title,
+        niche: initialPrompt.niche,
+        role: initialPrompt.role,
+        difficulty: initialPrompt.difficulty,
+        framework: initialPrompt.framework,
+      };
+      setSourcePromptMeta(meta);
+      runPromptToSkillGeneration(initialPrompt.content, meta);
+    }
+  }, [initialPrompt]);
 
   const handleLoadTemplate = (tpl: SkillTemplate) => {
     setSkillName(tpl.name_val);
@@ -127,24 +209,36 @@ Output strict JSON only (no markdown, no backticks, no code fences):
     setSkillTrigger(tpl.trigger);
     setOutputFormat(tpl.output_fmt);
     setSkillLevel(tpl.level);
+    setCustomWorkflowSteps('');
     setEdgeCases(tpl.edge || '');
     setExamplePair(tpl.example || '');
     setToolsNeeded(tpl.tools || '');
     setDontsList(tpl.donts || '');
+    setCustomTestCases(null);
+    setGenerationError(null);
+    setGenerationSuccess(null);
     setStudioMode('builder');
     window.scrollTo({ top: 300, behavior: 'smooth' });
   };
 
-  // Compile SKILL.md specification
+  // Compile SKILL.md specification with YAML frontmatter
   const generateSkillMd = () => {
-    const displayName = skillName
+    const cleanName = (skillName || 'custom-skill')
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, '-')
+      .replace(/-+/g, '-')
+      .replace(/^-|-$/g, '') || 'custom-skill';
+    const displayName = cleanName
       .replace(/-/g, ' ')
       .replace(/\b\w/g, (l) => l.toUpperCase());
     const tools = toolsNeeded ? toolsNeeded.split(',').map((t) => t.trim()).filter(Boolean) : [];
-    const edges = edgeCases ? edgeCases.split('\n').filter(Boolean) : [];
-    const donts = dontsList ? dontsList.split('\n').filter(Boolean) : [];
+    const edges = edgeCases ? edgeCases.split('\n').map((e) => e.trim()).filter(Boolean) : [];
+    const donts = dontsList ? dontsList.split('\n').map((d) => d.trim()).filter(Boolean) : [];
+    const parsedCustomSteps = customWorkflowSteps
+      ? customWorkflowSteps.split('\n').map((s) => s.replace(/^\d+\.\s*/, '').trim()).filter(Boolean)
+      : [];
 
-    const workflowSteps = [
+    const defaultWorkflowSteps = [
       'Read the full user request and identify the core task, any constraints, and required output format.',
       'Verify you have all required context. If critical information is missing, ask ONE targeted question.',
       'Plan the approach before writing: outline the key components of the output.',
@@ -153,12 +247,14 @@ Output strict JSON only (no markdown, no backticks, no code fences):
     ];
 
     if (skillLevel === 'advanced' || skillLevel === 'expert') {
-      workflowSteps.push('Identify edge cases in the input and handle them proactively.');
-      workflowSteps.push('Cross-check any facts or claims if verification is possible.');
+      defaultWorkflowSteps.push('Identify edge cases in the input and handle them proactively.');
+      defaultWorkflowSteps.push('Cross-check any facts or claims if verification is possible.');
     }
     if (skillLevel === 'expert') {
-      workflowSteps.push('Assess confidence level of each claim and flag any estimates vs verified facts.');
+      defaultWorkflowSteps.push('Assess confidence level of each claim and flag any estimates vs verified facts.');
     }
+
+    const workflowSteps = parsedCustomSteps.length > 0 ? parsedCustomSteps : defaultWorkflowSteps;
 
     const fmtGuides: Record<string, string> = {
       markdown:
@@ -175,7 +271,14 @@ Output strict JSON only (no markdown, no backticks, no code fences):
         'Deliver a structured document that combines explanation (prose) with working code examples. Label each section clearly. Ensure all code examples are complete and runnable.'
     };
 
-    let md = `# ${displayName}\n\n`;
+    const frontmatterDesc = (skillTrigger || skillPurpose || `Skill for ${displayName}`)
+      .replace(/\r?\n+/g, ' ')
+      .replace(/"/g, "'")
+      .trim()
+      .slice(0, 260);
+
+    let md = `---\nname: ${cleanName}\ndescription: "${frontmatterDesc}"\n---\n\n`;
+    md += `# ${displayName}\n\n`;
     md += `## Overview\n${skillPurpose}\n\nUse this skill whenever: ${skillTrigger || 'the task matches the skill purpose above'}.\n\n`;
     md += `## When to Use\n- Trigger phrase or context: ${skillTrigger}\n`;
     if (skillLevel === 'advanced' || skillLevel === 'expert') {
@@ -188,8 +291,8 @@ Output strict JSON only (no markdown, no backticks, no code fences):
     });
     md += `\n## Output Format\n${fmtGuides[outputFormat] || fmtGuides.markdown}\n\n`;
 
-    if (examplePair) {
-      md += `## Examples\n### Example 1\n${examplePair}\n\n`;
+    if (examplePair.trim()) {
+      md += `## Examples\n### Example 1\n${examplePair.trim()}\n\n`;
     }
 
     md += `## Edge Cases\n`;
@@ -240,8 +343,22 @@ Output strict JSON only (no markdown, no backticks, no code fences):
 
   const skillMdContent = generateSkillMd();
 
-  // Test cases data
-  const testCases = [
+  // Dynamic quality score calculation
+  const qualityScore = (() => {
+    const sectionsScore = [skillName.trim(), skillPurpose.trim(), skillTrigger.trim(), outputFormat].filter(Boolean).length * 5;
+    const workflowCount = customWorkflowSteps.split('\n').filter((l) => l.trim()).length;
+    const depthScore = Math.min(20, (workflowCount > 0 ? Math.min(workflowCount, 5) * 3 : 12) + (skillLevel === 'expert' ? 5 : skillLevel === 'advanced' ? 4 : 3));
+    const examplesScore = examplePair.trim().length > 40 ? 20 : examplePair.trim().length > 0 ? 12 : 4;
+    const edgeCount = edgeCases.split('\n').filter((l) => l.trim()).length;
+    const dontCount = dontsList.split('\n').filter((l) => l.trim()).length;
+    const rulesScore = Math.min(20, Math.min(edgeCount, 3) * 4 + Math.min(dontCount, 3) * 3);
+    const total = Math.min(100, Math.round(((sectionsScore + depthScore + examplesScore + rulesScore) / 80) * 100));
+    const grade = total >= 93 ? 'A+' : total >= 85 ? 'A' : total >= 75 ? 'B+' : 'B';
+    return { total, grade, sectionsScore, depthScore, examplesScore, rulesScore };
+  })();
+
+  // Default fallback test cases when user hasn't generated custom AI test cases
+  const defaultTestCases: SkillTestCase[] = [
     {
       num: 1,
       label: 'Happy Path',
@@ -279,38 +396,74 @@ Output strict JSON only (no markdown, no backticks, no code fences):
     }
   ];
 
-  // Install guide data
-  const installGuideSteps = [
+  const testCases = customTestCases && customTestCases.length > 0 ? customTestCases : defaultTestCases;
+
+  // Install guide data rendered safely via React JSX
+  const installGuideSteps: Array<{ icon: string; title: string; content: React.ReactNode }> = [
     {
       icon: '📁',
       title: 'Create the skill directory',
-      body: `In your Claude skills folder, create a new directory: <code>${skillName}/</code>. On Claude.ai this is typically at <code>~/.claude/skills/${skillName}/</code>. For Claude Code, use <code>.claude/skills/${skillName}/</code> in your project root.`
+      content: (
+        <>
+          In your Claude skills folder, create a new directory:{' '}
+          <code className="px-1 py-0.5 rounded bg-slate-200/70 font-mono text-[11px]">{skillName}/</code>. On Claude.ai this is typically at{' '}
+          <code className="px-1 py-0.5 rounded bg-slate-200/70 font-mono text-[11px]">~/.claude/skills/{skillName}/</code>. For Claude Code, use{' '}
+          <code className="px-1 py-0.5 rounded bg-slate-200/70 font-mono text-[11px]">.claude/skills/{skillName}/</code> in your project root.
+        </>
+      ),
     },
     {
       icon: '💾',
       title: 'Save the SKILL.md file',
-      body: `Click the Download button above to get <code>SKILL.md</code>. Place it inside the directory you just created: <code>${skillName}/SKILL.md</code>. The file name must be exactly <code>SKILL.md</code> (uppercase).`
+      content: (
+        <>
+          Click the Download button above to save{' '}
+          <code className="px-1 py-0.5 rounded bg-slate-200/70 font-mono text-[11px]">SKILL.md</code>. Place it inside{' '}
+          <code className="px-1 py-0.5 rounded bg-slate-200/70 font-mono text-[11px]">{skillName}/SKILL.md</code>. The file name must be uppercase{' '}
+          <code className="px-1 py-0.5 rounded bg-slate-200/70 font-mono text-[11px]">SKILL.md</code>.
+        </>
+      ),
     },
     {
       icon: '🔗',
       title: 'Register the skill (Claude Code / Anthropic)',
-      body: `In Claude Code, add the skill path to your <code>CLAUDE.md</code> or system prompt: <code>/skills/${skillName}/SKILL.md</code>. Claude Code will auto-load it at the start of each session.`
+      content: (
+        <>
+          In Claude Code, reference the skill path in your{' '}
+          <code className="px-1 py-0.5 rounded bg-slate-200/70 font-mono text-[11px]">CLAUDE.md</code> or project skills directory:{' '}
+          <code className="px-1 py-0.5 rounded bg-slate-200/70 font-mono text-[11px]">.claude/skills/{skillName}/SKILL.md</code>. Claude auto-discovers skills using the YAML frontmatter.
+        </>
+      ),
     },
     {
       icon: '✅',
       title: 'Test with the trigger phrase',
-      body: `Open a new Claude conversation and use your trigger phrase: "${skillTrigger.slice(0, 60)}...". The skill should activate automatically.`
+      content: (
+        <>
+          Open a new Claude conversation and test your trigger context:{' '}
+          <span className="italic text-slate-800">&ldquo;{skillTrigger.slice(0, 80)}{skillTrigger.length > 80 ? '...' : ''}&rdquo;</span>. The skill should activate automatically.
+        </>
+      ),
     },
     {
       icon: '🧪',
-      title: 'Run the 5 test cases',
-      body: `Go to the Test Cases tab and run each test manually. A well-built skill should pass all 5. If any fail, update the SKILL.md with clearer instructions and re-download.`
+      title: `Run all ${testCases.length} test cases`,
+      content: (
+        <>
+          Switch to the Test Cases tab and run each scenario. If Claude misses a constraint, tighten the Workflow or Stop Conditions sections and re-download.
+        </>
+      ),
     },
     {
       icon: '🔄',
       title: 'Iterate and improve',
-      body: 'Skills improve over time. When you notice Claude deviating from expected behaviour, add that case to the Edge Cases section and re-download.'
-    }
+      content: (
+        <>
+          Whenever you catch an unexpected edge case in real usage, add it to the Edge Cases section and update your{' '}
+          <code className="px-1 py-0.5 rounded bg-slate-200/70 font-mono text-[11px]">SKILL.md</code>.
+        </>
+      ),
+    },
   ];
 
   const handleCopySkill = () => {
@@ -395,17 +548,132 @@ Output strict JSON only (no markdown, no backticks, no code fences):
 
       {/* MODE 1: SKILL.md ARCHITECT & GENERATOR */}
       {studioMode === 'builder' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-          {/* Left: Skill Definition Form */}
-          <div className="lg:col-span-6 space-y-6">
-            {/* Step 1 Card */}
-            <div className="p-6 rounded-3xl bg-white border border-slate-200/90 shadow-sm space-y-5">
-              <h3 className="text-xs font-black uppercase tracking-wider text-slate-900 flex items-center gap-2">
-                <span className="w-5 h-5 rounded-full bg-orange-100 text-orange-700 flex items-center justify-center text-[10px]">
-                  1
+        <div className="space-y-6">
+          {/* Prompt-to-Skill Converter Banner Card */}
+          <div className="p-6 rounded-3xl bg-gradient-to-br from-orange-50/90 via-white to-amber-50/50 border-2 border-orange-200/90 shadow-sm space-y-4">
+            <div className="flex items-start justify-between gap-4 flex-wrap">
+              <div className="space-y-1">
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-orange-600 text-white text-[10px] font-black uppercase tracking-wider">
+                  <Wand2 className="w-3 h-3" />
+                  <span>Prompt → SKILL.md Converter</span>
+                </div>
+                <h2 className="text-lg font-black text-slate-900">
+                  Generate a Reusable Claude Skill from Any Prompt
+                </h2>
+                <p className="text-xs text-slate-600 max-w-2xl leading-relaxed">
+                  Paste any raw prompt below — or click <strong>To Skill</strong> on any card in the Prompts Vault — to extract YAML frontmatter, activation triggers, workflow steps, edge cases, stop conditions, and 5 tailored test cases automatically.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {!sourcePromptText.trim() && (
+                  <button
+                    onClick={() => {
+                      setSourcePromptText(SAMPLE_PROMPT_FOR_SKILL);
+                      setSourcePromptMeta({ title: 'B2B SaaS Pricing Strategist', niche: 'SaaS Growth' });
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-white border border-orange-200 hover:border-orange-400 text-orange-700 text-xs font-bold transition-colors cursor-pointer"
+                  >
+                    Load Sample Prompt
+                  </button>
+                )}
+                {sourcePromptText.trim() && (
+                  <button
+                    onClick={() => {
+                      setSourcePromptText('');
+                      setSourcePromptMeta(null);
+                      setGenerationError(null);
+                      setGenerationSuccess(null);
+                      if (onClearInitialPrompt) onClearInitialPrompt();
+                    }}
+                    className="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 hover:border-rose-300 text-slate-500 hover:text-rose-600 text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>Clear</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {sourcePromptMeta?.title && (
+              <div className="flex items-center gap-2 flex-wrap text-[11px]">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-orange-200 font-bold text-orange-900">
+                  <FileText className="w-3.5 h-3.5 text-orange-600" />
+                  <span>Source Prompt: {sourcePromptMeta.title}</span>
                 </span>
-                <span>Define Your Skill</span>
-              </h3>
+                {sourcePromptMeta.niche && (
+                  <span className="px-2 py-1 rounded-lg bg-slate-100 text-slate-700 font-semibold">
+                    {sourcePromptMeta.niche}
+                  </span>
+                )}
+                {sourcePromptMeta.framework && (
+                  <span className="px-2 py-1 rounded-lg bg-slate-100 text-slate-700 font-mono font-semibold">
+                    {sourcePromptMeta.framework}
+                  </span>
+                )}
+              </div>
+            )}
+
+            <textarea
+              value={sourcePromptText}
+              onChange={(e) => setSourcePromptText(e.target.value)}
+              rows={5}
+              className="w-full p-3.5 rounded-2xl border border-orange-200/90 bg-white font-mono text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/15 leading-relaxed shadow-inner"
+              placeholder="Paste your prompt here (e.g. a GEPA prompt, Fable 5 framework, system prompt, or ChatGPT/Claude workflow prompt)..."
+            />
+
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <span className="text-[11px] text-slate-500 font-medium">
+                {sourcePromptText.trim().length > 0
+                  ? `${sourcePromptText.trim().length.toLocaleString()} characters ready to compile`
+                  : 'Tip: Include role, rules, and output format in your prompt for the sharpest SKILL.md'}
+              </span>
+
+              <button
+                onClick={() => runPromptToSkillGeneration(sourcePromptText, sourcePromptMeta)}
+                disabled={isGeneratingFromPrompt || sourcePromptText.trim().length < 5}
+                className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-orange-600 to-red-600 hover:from-orange-700 hover:to-red-700 disabled:opacity-50 text-white font-bold text-xs flex items-center gap-2 shadow-md shadow-orange-500/20 transition-all cursor-pointer"
+              >
+                {isGeneratingFromPrompt ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Converting Prompt to SKILL.md...</span>
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="w-4 h-4" />
+                    <span>Generate SKILL.md from Prompt</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            {generationError && (
+              <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <span>{generationError}</span>
+              </div>
+            )}
+
+            {generationSuccess && !generationError && (
+              <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-semibold flex items-start gap-2.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <span>{generationSuccess}</span>
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            {/* Left: Skill Definition Form */}
+            <div className="lg:col-span-6 space-y-6">
+              {/* Step 1 Card */}
+              <div className="p-6 rounded-3xl bg-white border border-slate-200/90 shadow-sm space-y-5">
+                <h3 className="text-xs font-black uppercase tracking-wider text-slate-900 flex items-center gap-2">
+                  <span className="w-5 h-5 rounded-full bg-orange-100 text-orange-700 flex items-center justify-center text-[10px]">
+                    1
+                  </span>
+                  <span>Define or Edit Your Skill</span>
+                </h3>
 
               {/* Skill Name */}
               <div>
@@ -548,6 +816,19 @@ Output strict JSON only (no markdown, no backticks, no code fences):
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Custom Workflow Steps <span className="text-slate-400 font-normal">(one step per line — auto-filled when generating from prompt)</span>
+                </label>
+                <textarea
+                  value={customWorkflowSteps}
+                  onChange={(e) => setCustomWorkflowSteps(e.target.value)}
+                  rows={4}
+                  className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-900 focus:outline-none focus:border-orange-500 focus:bg-white leading-relaxed"
+                  placeholder="Leave blank to use default steps, or list custom ordered workflow steps (one per line)..."
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
                   Edge Cases to Handle <span className="text-slate-400 font-normal">(one per line)</span>
                 </label>
                 <textarea
@@ -684,28 +965,28 @@ Output strict JSON only (no markdown, no backticks, no code fences):
                   {/* Score Card */}
                   <div className="grid grid-cols-5 gap-2 p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-center">
                     <div className="border-r border-slate-200 pr-2">
-                      <div className="text-base font-black text-emerald-600">A+</div>
-                      <div className="text-[10px] text-slate-400 font-bold">96/100</div>
+                      <div className="text-base font-black text-emerald-600">{qualityScore.grade}</div>
+                      <div className="text-[10px] text-slate-400 font-bold">{qualityScore.total}/100</div>
                     </div>
                     <div>
-                      <div className="text-xs font-black text-slate-900">20/20</div>
+                      <div className="text-xs font-black text-slate-900">{qualityScore.sectionsScore}/20</div>
                       <div className="text-[10px] text-slate-400">Sections</div>
                     </div>
                     <div>
-                      <div className="text-xs font-black text-slate-900">19/20</div>
+                      <div className="text-xs font-black text-slate-900">{qualityScore.depthScore}/20</div>
                       <div className="text-[10px] text-slate-400">Depth</div>
                     </div>
                     <div>
-                      <div className="text-xs font-black text-slate-900">20/20</div>
+                      <div className="text-xs font-black text-slate-900">{qualityScore.examplesScore}/20</div>
                       <div className="text-[10px] text-slate-400">Examples</div>
                     </div>
                     <div>
-                      <div className="text-xs font-black text-slate-900">18/20</div>
+                      <div className="text-xs font-black text-slate-900">{qualityScore.rulesScore}/20</div>
                       <div className="text-[10px] text-slate-400">Rules</div>
                     </div>
                   </div>
 
-                  <pre className="p-4 rounded-2xl bg-slate-900 text-orange-200 font-mono text-xs leading-relaxed whitespace-pre-wrap max-h-[460px] overflow-y-auto">
+                  <pre className="p-4 rounded-2xl bg-slate-900 text-orange-200 font-mono text-xs leading-relaxed whitespace-pre-wrap max-h-[520px] overflow-y-auto">
                     {skillMdContent}
                   </pre>
                 </div>
@@ -713,7 +994,7 @@ Output strict JSON only (no markdown, no backticks, no code fences):
 
               {/* Subtab 2: Test Cases */}
               {outputSubTab === 'tests' && (
-                <div className="space-y-3 max-h-[500px] overflow-y-auto pr-1">
+                <div className="space-y-3 max-h-[560px] overflow-y-auto pr-1">
                   {testCases.map((tc) => (
                     <div key={tc.num} className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
                       <div className="flex items-center justify-between">
@@ -743,7 +1024,7 @@ Output strict JSON only (no markdown, no backticks, no code fences):
 
               {/* Subtab 3: Install Guide */}
               {outputSubTab === 'guide' && (
-                <div className="space-y-3 max-h-[500px] overflow-y-auto pr-1">
+                <div className="space-y-3 max-h-[560px] overflow-y-auto pr-1">
                   {installGuideSteps.map((step, i) => (
                     <div key={i} className="flex items-start gap-3.5 p-4 rounded-xl bg-slate-50 border border-slate-200">
                       <div className="w-7 h-7 rounded-full bg-gradient-to-r from-orange-500 to-red-500 text-white font-black text-xs flex items-center justify-center shrink-0">
@@ -754,16 +1035,16 @@ Output strict JSON only (no markdown, no backticks, no code fences):
                           <span>{step.icon}</span>
                           <span>{step.title}</span>
                         </h4>
-                        <div
-                          className="text-xs text-slate-600 leading-relaxed"
-                          dangerouslySetInnerHTML={{ __html: step.body }}
-                        />
+                        <div className="text-xs text-slate-600 leading-relaxed">
+                          {step.content}
+                        </div>
                       </div>
                     </div>
                   ))}
                 </div>
               )}
             </div>
+          </div>
           </div>
         </div>
       )}
