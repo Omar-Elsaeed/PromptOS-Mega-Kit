@@ -25,6 +25,7 @@ import {
 import { AUTO_TEMPLATES } from '../data/templates';
 import { AutoTemplate } from '../types';
 import { generateAIContent } from '../utils/api';
+import { CodeOutputWorkbench, GeneratedCodeFile } from './CodeOutputWorkbench';
 
 interface AutomationBuilderProps {
   onCopy: (text: string, title: string) => void;
@@ -43,6 +44,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({ onCopy }) 
   const [isGenerated, setIsGenerated] = useState(true);
   const [copied, setCopied] = useState(false);
   const [isAiArchitecting, setIsAiArchitecting] = useState(false);
+  const [codeExportMode, setCodeExportMode] = useState<'n8n-json' | 'make-json' | 'ts-worker' | 'py-worker'>('n8n-json');
 
   const handleAiArchitect = async () => {
     if (!goal.trim()) return;
@@ -78,7 +80,6 @@ Provide strict JSON only (no backticks, no markdown):
         if (Array.isArray(parsed.aiNodes)) setAiNodes(parsed.aiNodes);
       }
       setIsGenerated(true);
-      onCopy('', 'AI Workflow Architecture Synthesized & Configured');
     } catch (e) {
       console.error('Failed to auto-architect workflow:', e);
       setIsGenerated(true);
@@ -448,31 +449,182 @@ OUTPUT: Valid sanitized JSON.`
 
   const currentSetupGuide = setupGuides[platform] || setupGuides.n8n;
 
-  // JSON representation
+  // Importable n8n workflow JSON
   const generatePlatformJson = () => {
     return {
-      name: `PromptOS Blueprint: ${goal.slice(0, 40)}`,
-      platform: platform,
-      trigger: trigger,
-      complexity: complexity,
+      name: `PromptOS Workflow: ${goal.slice(0, 48)}`,
+      active: false,
+      settings: {
+        executionOrder: 'v1',
+        saveManualExecutions: true,
+        errorWorkflow: '',
+      },
+      meta: {
+        generatedBy: 'PromptOS MegaKit',
+        platform,
+        trigger,
+        complexity,
+      },
       nodes: currentNodes.map((n, i) => ({
         id: `node_${n.num}`,
         name: n.name,
-        type: n.type.toLowerCase(),
-        app: n.app,
+        type:
+          i === 0
+            ? 'n8n-nodes-base.webhook'
+            : n.type.toLowerCase().includes('ai')
+            ? '@n8n/n8n-nodes-langchain.lmChatGoogleGemini'
+            : 'n8n-nodes-base.httpRequest',
+        typeVersion: 1,
+        position: [260 + i * 240, 300],
         parameters: n.config,
-        position: [250 + i * 200, 300]
       })),
-      connections: currentNodes.slice(0, -1).reduce((acc: any, n, i) => {
-        acc[`node_${n.num}`] = {
-          main: [[{ node: `node_${n.num + 1}`, type: 'main', index: 0 }]]
-        };
+      connections: currentNodes.slice(0, -1).reduce((acc: any, n) => {
+        const nextNode = currentNodes.find((item) => item.num === n.num + 1);
+        if (nextNode) {
+          acc[n.name] = {
+            main: [[{ node: nextNode.name, type: 'main', index: 0 }]],
+          };
+        }
         return acc;
-      }, {})
+      }, {}),
     };
   };
 
   const jsonCodeString = JSON.stringify(generatePlatformJson(), null, 2);
+
+  const makeBlueprintJson = JSON.stringify(
+    {
+      name: `PromptOS Make Scenario: ${goal.slice(0, 48)}`,
+      flow: currentNodes.map((n, idx) => ({
+        id: idx + 1,
+        module: `${n.app.toLowerCase().replace(/[^a-z0-9]/g, '')}:${n.type.toLowerCase().replace(/[^a-z0-9]/g, '_')}`,
+        version: 1,
+        parameters: n.config,
+        metadata: { designer: { x: idx * 300, y: 0 }, label: n.name },
+      })),
+      metadata: {
+        instant: trigger === 'webhook',
+        version: 1,
+        scenario: { roundtrips: 1, maxErrors: 3, autoCommit: true, sequential: true },
+      },
+    },
+    null,
+    2
+  );
+
+  const tsWebhookWorkerCode = `import "dotenv/config";
+import express from "express";
+import { GoogleGenAI } from "@google/genai";
+import { z } from "zod";
+
+const app = express();
+app.use(express.json({ limit: "2mb" }));
+
+if (!process.env.GEMINI_API_KEY) {
+  throw new Error("Missing GEMINI_API_KEY in environment.");
+}
+
+const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+
+const WebhookPayloadSchema = z.object({
+  eventId: z.string().min(1),
+  source: z.string().default("${trigger}"),
+  data: z.record(z.unknown()),
+});
+
+// Workflow: ${goal.replace(/\n/g, ' ').slice(0, 140)}
+// Connected Apps: ${apps}
+app.post("/webhooks/trigger", async (req, res) => {
+  const parsed = WebhookPayloadSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: "Invalid payload", details: parsed.error.flatten() });
+  }
+
+  try {
+    const interaction = await ai.interactions.create({
+      model: "gemini-helium",
+      store: false,
+      system_instruction:
+        "You are an automated workflow decision engine. Return strict JSON with priority_score (1-10), category, summary, and next_actions[].",
+      input: \`Process this ${trigger} event for workflow (${apps}): \${JSON.stringify(parsed.data)}\`,
+      response_format: {
+        type: "text",
+        mime_type: "application/json",
+        schema: {
+          type: "object",
+          properties: {
+            priority_score: { type: "number" },
+            category: { type: "string" },
+            summary: { type: "string" },
+            next_actions: { type: "array", items: { type: "string" } },
+          },
+          required: ["priority_score", "category", "summary", "next_actions"],
+        },
+      },
+    });
+
+    const decision = JSON.parse(interaction.output_text || "{}");
+    // Dispatch downstream nodes: ${currentNodes.map((n) => n.name).join(' -> ')}
+    return res.status(200).json({
+      status: "processed",
+      eventId: parsed.data.eventId,
+      decision,
+    });
+  } catch (err: any) {
+    console.error("Automation worker error:", err);
+    return res.status(502).json({ error: err?.message || "Downstream processing failed" });
+  }
+});
+
+const PORT = Number(process.env.PORT || 8080);
+app.listen(PORT, () => console.log(\`Automation Worker listening on :\${PORT}\`));
+`;
+
+  const pyWebhookWorkerCode = `"""Production FastAPI Automation Webhook Worker — PromptOS MegaKit."""
+import json
+import os
+from typing import Any
+from dotenv import load_dotenv
+from fastapi import FastAPI, HTTPException
+from google import genai
+from pydantic import BaseModel, Field
+
+load_dotenv()
+app = FastAPI(title="PromptOS Automation Worker")
+
+
+class WebhookEvent(BaseModel):
+    event_id: str = Field(..., min_length=1)
+    source: str = "${trigger}"
+    data: dict[str, Any]
+
+
+def get_ai_client() -> genai.Client:
+    api_key = os.environ.get("GEMINI_API_KEY")
+    if not api_key:
+        raise RuntimeError("Missing GEMINI_API_KEY environment variable.")
+    return genai.Client(api_key=api_key)
+
+
+# Pipeline: ${currentNodes.map((n) => n.name).join(' -> ')}
+@app.post("/webhooks/trigger")
+def handle_trigger(event: WebhookEvent):
+    try:
+        client = get_ai_client()
+        interaction = client.interactions.create(
+            model="gemini-helium",
+            store=False,
+            system_instruction="Return strict JSON with priority_score (1-10), category, summary, and next_actions list.",
+            input=f"Process ${trigger} payload for (${apps}): {event.model_dump_json()}",
+        )
+        return {
+            "status": "processed",
+            "event_id": event.event_id,
+            "ai_output": interaction.output_text,
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+`;
 
   // Full blueprint text
   const generateFullBlueprintText = () => {
@@ -970,26 +1122,99 @@ ERROR RECOVERY & RETRY CONTRACT
             </div>
           )}
 
-          {/* Tab 5: JSON / Code */}
-          {activeTab === 'json' && (
-            <div className="p-6 rounded-2xl bg-white border border-slate-200/90 shadow-sm space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-mono text-slate-500">
-                  {platform === 'n8n' ? 'n8n Workflow Export JSON' : `${platform.toUpperCase()} Configuration Schema`}
-                </span>
-                <button
-                  onClick={() => onCopy(jsonCodeString, 'Workflow JSON')}
-                  className="text-xs font-bold text-orange-600 hover:text-orange-700 flex items-center gap-1"
-                >
-                  <Copy className="w-3.5 h-3.5" />
-                  <span>Copy JSON</span>
-                </button>
+          {/* Tab 5: JSON & Runnable Code Export */}
+          {activeTab === 'json' && (() => {
+            const automationFiles: GeneratedCodeFile[] =
+              codeExportMode === 'n8n-json'
+                ? [
+                    { id: 'main', filename: 'n8n_workflow.json', language: 'json', content: jsonCodeString, description: 'Importable n8n workflow JSON' },
+                    { id: 'make', filename: 'make_blueprint.json', language: 'json', content: makeBlueprintJson, description: 'Make.com scenario blueprint' },
+                    { id: 'env', filename: '.env.example', language: 'bash', content: 'GEMINI_API_KEY=your_gemini_api_key\nWEBHOOK_SECRET=your_hmac_signing_secret' },
+                  ]
+                : codeExportMode === 'make-json'
+                ? [
+                    { id: 'main', filename: 'make_blueprint.json', language: 'json', content: makeBlueprintJson, description: 'Make.com scenario blueprint' },
+                    { id: 'n8n', filename: 'n8n_workflow.json', language: 'json', content: jsonCodeString, description: 'n8n workflow JSON' },
+                  ]
+                : codeExportMode === 'ts-worker'
+                ? [
+                    { id: 'main', filename: 'worker.ts', language: 'typescript', content: tsWebhookWorkerCode, description: 'Express + @google/genai webhook worker' },
+                    {
+                      id: 'deps',
+                      filename: 'package.json',
+                      language: 'json',
+                      content: JSON.stringify(
+                        {
+                          name: 'promptos-automation-worker',
+                          version: '1.0.0',
+                          type: 'module',
+                          scripts: { start: 'tsx worker.ts' },
+                          dependencies: {
+                            '@google/genai': '^3.6.1',
+                            dotenv: '^16.4.7',
+                            express: '^4.21.2',
+                            zod: '^3.24.0',
+                          },
+                        },
+                        null,
+                        2
+                      ),
+                    },
+                    { id: 'env', filename: '.env.example', language: 'bash', content: 'GEMINI_API_KEY=your_gemini_api_key\nPORT=8080' },
+                  ]
+                : [
+                    { id: 'main', filename: 'worker.py', language: 'python', content: pyWebhookWorkerCode, description: 'FastAPI + google-genai webhook worker' },
+                    { id: 'deps', filename: 'requirements.txt', language: 'text', content: 'fastapi>=0.115.0\nuvicorn>=0.34.0\ngoogle-genai>=1.0.0\npython-dotenv>=1.0.1\npydantic>=2.9.0' },
+                    { id: 'env', filename: '.env.example', language: 'bash', content: 'GEMINI_API_KEY=your_gemini_api_key' },
+                  ];
+
+            return (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[
+                    { id: 'n8n-json', label: 'n8n Workflow JSON' },
+                    { id: 'make-json', label: 'Make.com Blueprint JSON' },
+                    { id: 'ts-worker', label: 'TypeScript Webhook Worker' },
+                    { id: 'py-worker', label: 'Python FastAPI Worker' },
+                  ].map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setCodeExportMode(item.id as any)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap ${
+                        codeExportMode === item.id
+                          ? 'bg-slate-900 dark:bg-orange-600 text-white border-slate-900 dark:border-orange-600'
+                          : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-orange-400'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+
+                <CodeOutputWorkbench
+                  title={`Automation Export (${codeExportMode.toUpperCase()})`}
+                  framework={
+                    codeExportMode === 'ts-worker'
+                      ? 'Express + @google/genai'
+                      : codeExportMode === 'py-worker'
+                      ? 'FastAPI + google-genai'
+                      : `${platform.toUpperCase()} Automation Schema`
+                  }
+                  files={automationFiles}
+                  installCommand={
+                    codeExportMode === 'ts-worker'
+                      ? 'npm install @google/genai express zod dotenv && npx tsx worker.ts'
+                      : codeExportMode === 'py-worker'
+                      ? 'pip install fastapi uvicorn google-genai python-dotenv && uvicorn worker:app --reload'
+                      : undefined
+                  }
+                  onCopy={onCopy}
+                  resetKey={`${platform}-${trigger}-${codeExportMode}`}
+                />
               </div>
-              <pre className="p-4 rounded-xl bg-slate-900 text-orange-200 font-mono text-xs leading-relaxed whitespace-pre-wrap max-h-[500px] overflow-y-auto">
-                {jsonCodeString}
-              </pre>
-            </div>
-          )}
+            );
+          })()}
         </div>
       )}
 

@@ -21,7 +21,7 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
               </span>
             </div>
             <p className="text-xs text-slate-600 leading-relaxed max-w-sm">
-              The premier prompt engineering workspace with 105,000 expert prompts, 210 niches, Ruben Hassid's 11-block Fable 5 anatomy, and agentic Python code generators.
+              The premier prompt engineering workspace with 150,000 expert prompts, 300 niches, 20 organizational sections, 2,400+ specialist roles, Ruben Hassid's 11-block Fable 5 anatomy, and agentic Python code generators.
             </p>
             <div className="text-[11px] text-slate-400 font-medium">
               Built with precision for engineers, prompt architects, and AI founders.
@@ -65,8 +65,9 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
               <li><button onClick={() => onNavigate('store')} className="hover:text-emerald-600 transition-colors">Prompt Marketplace</button></li>
               <li><button onClick={() => onNavigate('community')} className="hover:text-rose-600 transition-colors">Community Hub</button></li>
               <li><button onClick={() => onNavigate('knowledge')} className="hover:text-orange-600 transition-colors">Knowledge Base</button></li>
-              <li><button onClick={() => onNavigate('blueprint')} className="hover:text-amber-600 transition-colors">$50K Strategic Plan</button></li>
-              <li><button onClick={() => onNavigate('carousel')} className="hover:text-orange-600 font-bold text-orange-600 transition-colors">Viral Carousel Studio</button></li>
+              <li><button onClick={() => onNavigate('growth')} className="hover:text-emerald-600 font-bold text-emerald-700 transition-colors cursor-pointer">3-Path $50K Growth Engine</button></li>
+              <li><button onClick={() => onNavigate('blueprint')} className="hover:text-amber-600 transition-colors cursor-pointer">$50K Strategic Plan</button></li>
+              <li><button onClick={() => onNavigate('carousel')} className="hover:text-orange-600 font-bold text-orange-600 transition-colors cursor-pointer">Viral Carousel Studio</button></li>
             </ul>
           </div>
         </div>
@@ -74,7 +75,7 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
         {/* Bottom bar */}
         <div className="pt-6 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
           <div>
-            © 2026 PromptOS Vault. 105,000 Prompts · 210 Niches · All Rights Reserved.
+            © 2026 PromptOS Vault. 150,000 Prompts · 300 Niches · 20 Sections · 2,400+ Roles · All Rights Reserved.
           </div>
           <div className="flex items-center gap-4">
             <span className="flex items-center gap-1.5 font-medium text-emerald-600">

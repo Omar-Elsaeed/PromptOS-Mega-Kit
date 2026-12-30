@@ -28,12 +28,14 @@ import { AnalyzeWebsiteModal } from './components/AnalyzeWebsiteModal';
 import { SettingsModal } from './components/SettingsModal';
 import { CheckCircle2, Copy } from 'lucide-react';
 import { CarouselStudio } from './components/CarouselStudio';
+import { GrowthUpgradeHub } from './components/GrowthUpgradeHub';
+import { LLMEvaluationLab } from './components/eval-lab/LLMEvaluationLab';
 import { Analytics } from '@vercel/analytics/react';
 
 const VALID_TABS: TabType[] = [
   'library', 'fable5', 'builder', 'bedrock', 'langchain', 'crewai',
-  'evals', 'finetuning', 'automation', 'agents', 'skills', 'compare',
-  'playground', 'community', 'knowledge', 'store', 'blueprint', 'carousel'
+  'evals', 'eval-lab', 'finetuning', 'automation', 'agents', 'skills', 'compare',
+  'playground', 'community', 'knowledge', 'store', 'blueprint', 'carousel', 'growth'
 ];
 
 export default function App() {
@@ -358,6 +360,10 @@ export default function App() {
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
                   onOpenTour={() => setIsTourOpen(true)}
+                  onOpenGrowth={() => {
+                    setActiveTab('growth');
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
                   onSelectNiche={(niche) => {
                     setSelectedLibraryNiche(niche);
                     const el = document.getElementById('library-search-input');
@@ -415,6 +421,9 @@ export default function App() {
             {activeTab === 'langchain' && <LangChainStudio onCopy={handleCopy} />}
             {activeTab === 'crewai' && <CrewAIStudio onCopy={handleCopy} />}
             {activeTab === 'evals' && <EvalsStudio onCopy={handleCopy} />}
+            {activeTab === 'eval-lab' && (
+              <LLMEvaluationLab onCopy={(text) => handleCopy(text, 'Evaluation Report')} />
+            )}
             {activeTab === 'finetuning' && <FineTuningStudio onCopy={handleCopy} />}
             {activeTab === 'automation' && <AutomationBuilder onCopy={handleCopy} />}
             {activeTab === 'agents' && <AgentBlueprintBuilder onCopy={handleCopy} />}
@@ -437,8 +446,17 @@ export default function App() {
             {activeTab === 'community' && <CommunityHub onCopy={handleCopy} />}
             {activeTab === 'knowledge' && <KnowledgePortal onCopy={handleCopy} />}
             {activeTab === 'store' && <PromptStore onCopy={handleCopy} />}
-            {activeTab === 'blueprint' && <StrategicBlueprint onCopy={handleCopy} />}
+            {activeTab === 'blueprint' && (
+              <StrategicBlueprint
+                onCopy={handleCopy}
+                onOpenGrowth={() => {
+                  setActiveTab('growth');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+              />
+            )}
             {activeTab === 'carousel' && <CarouselStudio onCopy={handleCopy} />}
+            {activeTab === 'growth' && <GrowthUpgradeHub onCopy={handleCopy} />}
           </main>
 
           {/* Footer */}

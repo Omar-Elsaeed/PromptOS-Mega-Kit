@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
   :root {
@@ -101,3 +102,21 @@
   box-shadow: 0 6px 20px 0 rgba(239, 68, 68, 0.45);
   transform: translateY(-1px);
 }
+
+@media print {
+  aside,
+  nav,
+  header,
+  footer {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+  .eval-lab-print-area {
+    overflow: visible !important;
+    max-height: none !important;
+  }
+}
+

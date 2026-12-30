@@ -28,6 +28,7 @@ import {
   FileText
 } from 'lucide-react';
 import { generateAIContent } from '../utils/api';
+import { CodeOutputWorkbench, GeneratedCodeFile } from './CodeOutputWorkbench';
 
 interface BedrockAgentStudioProps {
   onCopy: (text: string, title: string) => void;
@@ -318,7 +319,7 @@ export const BedrockAgentStudio: React.FC<BedrockAgentStudioProps> = ({ onCopy }
   const [groundingThreshold, setGroundingThreshold] = useState<number>(0.85);
 
   // Code Gen & IaC View State
-  const [iacFormat, setIacFormat] = useState<'boto3' | 'cdk' | 'terraform' | 'cloudformation' | 'openapi' | 'lambda'>('boto3');
+  const [iacFormat, setIacFormat] = useState<'boto3' | 'aws-sdk-ts' | 'cdk' | 'terraform' | 'cloudformation' | 'openapi' | 'lambda'>('boto3');
   const [copied, setCopied] = useState(false);
   const [isPolishing, setIsPolishing] = useState(false);
 
@@ -1004,13 +1005,101 @@ ${instructions
       Description: Production alias created by PromptOS MegaKit
 `;
 
+    const awsSdkTsCode = `import "dotenv/config";
+import {
+  BedrockAgentRuntimeClient,
+  InvokeAgentCommand,
+} from "@aws-sdk/client-bedrock-agent-runtime";
+
+const region = process.env.AWS_REGION || "us-east-1";
+const agentId = process.env.BEDROCK_AGENT_ID;
+const agentAliasId = process.env.BEDROCK_AGENT_ALIAS_ID || "TSTALIASID";
+
+if (!agentId) {
+  throw new Error("Missing BEDROCK_AGENT_ID environment variable.");
+}
+
+const client = new BedrockAgentRuntimeClient({ region });
+
+export async function invoke${agentName.replace(/[^a-zA-Z0-9]/g, '')}(
+  inputText: string,
+  sessionId = \`sess-\${Date.now()}\`
+): Promise<{ completion: string; traces: unknown[] }> {
+  const command = new InvokeAgentCommand({
+    agentId,
+    agentAliasId,
+    sessionId,
+    inputText,
+    enableTrace: true,
+  });
+
+  const response = await client.send(command);
+  let completion = "";
+  const traces: unknown[] = [];
+
+  if (response.completion) {
+    for await (const chunk of response.completion) {
+      if (chunk.chunk?.bytes) {
+        completion += new TextDecoder("utf-8").decode(chunk.chunk.bytes);
+      }
+      if (chunk.trace) {
+        traces.push(chunk.trace);
+      }
+    }
+  }
+
+  return { completion, traces };
+}
+
+if (import.meta.url === \`file://\${process.argv[1]}\`) {
+  invoke${agentName.replace(/[^a-zA-Z0-9]/g, '')}(${JSON.stringify(simQuery)})
+    .then((res) => console.log(JSON.stringify(res, null, 2)))
+    .catch((err) => {
+      console.error("Bedrock invocation error:", err);
+      process.exit(1);
+    });
+}
+`;
+
+    const iamPolicyJson = JSON.stringify(
+      {
+        Version: '2012-10-17',
+        Statement: [
+          {
+            Sid: 'AllowBedrockFoundationModelInvoke',
+            Effect: 'Allow',
+            Action: ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'],
+            Resource: `arn:aws:bedrock:*::foundation-model/${foundationModel}`,
+          },
+          {
+            Sid: 'AllowActionGroupLambdaInvoke',
+            Effect: 'Allow',
+            Action: ['lambda:InvokeFunction'],
+            Resource: actionGroups.map(
+              (ag) => `arn:aws:lambda:\${AWS_REGION}:\${AWS_ACCOUNT_ID}:function:${ag.name.toLowerCase()}`
+            ),
+          },
+          {
+            Sid: 'AllowKnowledgeBaseRetrieve',
+            Effect: 'Allow',
+            Action: ['bedrock:Retrieve', 'bedrock:RetrieveAndGenerate'],
+            Resource: `arn:aws:bedrock:\${AWS_REGION}:\${AWS_ACCOUNT_ID}:knowledge-base/*`,
+          },
+        ],
+      },
+      null,
+      2
+    );
+
     return {
       boto3: boto3Code,
+      'aws-sdk-ts': awsSdkTsCode,
       cdk: cdkCode,
       terraform: terraformCode,
       openapi: JSON.stringify(openapiSchema, null, 2),
       lambda: lambdaPyCode,
-      cloudformation: cfYamlCode
+      cloudformation: cfYamlCode,
+      iamPolicy: iamPolicyJson,
     };
   };
 
@@ -1722,25 +1811,118 @@ ${instructions
       )}
 
       {/* Tab 5: IaC Exporter */}
-      {activeStudioTab === 'iac-deploy' && (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+      {activeStudioTab === 'iac-deploy' && (() => {
+        const formatMeta: Record<string, { filename: string; lang: string; install: string }> = {
+          boto3: {
+            filename: `bedrock_${agentName.toLowerCase()}.py`,
+            lang: 'python',
+            install: 'pip install boto3 python-dotenv pytest',
+          },
+          'aws-sdk-ts': {
+            filename: `bedrock_${agentName.toLowerCase()}.ts`,
+            lang: 'typescript',
+            install: 'npm install @aws-sdk/client-bedrock-agent-runtime dotenv && npm install -D tsx vitest',
+          },
+          cdk: {
+            filename: `bedrock_${agentName.toLowerCase()}_stack.ts`,
+            lang: 'typescript',
+            install: 'npm install aws-cdk-lib constructs',
+          },
+          terraform: {
+            filename: `bedrock_${agentName.toLowerCase()}.tf`,
+            lang: 'hcl',
+            install: 'terraform init && terraform plan',
+          },
+          cloudformation: {
+            filename: `bedrock_${agentName.toLowerCase()}.yaml`,
+            lang: 'yaml',
+            install: 'aws cloudformation deploy --template-file bedrock_stack.yaml --stack-name bedrock-agent --capabilities CAPABILITY_IAM',
+          },
+          openapi: {
+            filename: `action_groups_openapi.json`,
+            lang: 'json',
+            install: 'npx @redocly/cli lint action_groups_openapi.json',
+          },
+          lambda: {
+            filename: `lambda_action_handler.py`,
+            lang: 'python',
+            install: 'pip install boto3 aws-lambda-powertools pytest',
+          },
+        };
+        const meta = formatMeta[iacFormat] || formatMeta.boto3;
+        const isTs = meta.lang === 'typescript';
+
+        const bedrockFiles: GeneratedCodeFile[] = [
+          {
+            id: 'main',
+            filename: meta.filename,
+            language: meta.lang,
+            content: artifacts[iacFormat],
+            description: `AWS Bedrock ${iacFormat.toUpperCase()} artifact`,
+          },
+          {
+            id: 'iam',
+            filename: 'iam_policy.json',
+            language: 'json',
+            content: artifacts.iamPolicy,
+            description: 'Least-privilege IAM execution policy',
+          },
+          {
+            id: 'openapi-ref',
+            filename: 'openapi_action_groups.json',
+            language: 'json',
+            content: artifacts.openapi,
+            description: 'Action Groups OpenAPI 3.0 contract',
+          },
+          {
+            id: 'deps',
+            filename: isTs ? 'package.json' : 'requirements.txt',
+            language: isTs ? 'json' : 'text',
+            content: isTs
+              ? JSON.stringify(
+                  {
+                    name: `bedrock-${agentName.toLowerCase()}`,
+                    version: '1.0.0',
+                    type: 'module',
+                    dependencies: {
+                      '@aws-sdk/client-bedrock-agent-runtime': '^3.750.0',
+                      dotenv: '^16.4.7',
+                    },
+                  },
+                  null,
+                  2
+                )
+              : 'boto3>=1.36.0\npython-dotenv>=1.0.1\naws-lambda-powertools>=3.4.0\npytest>=8.3.0',
+          },
+          {
+            id: 'env',
+            filename: '.env.example',
+            language: 'bash',
+            content:
+              'AWS_REGION=us-east-1\nBEDROCK_AGENT_ID=your_agent_id\nBEDROCK_AGENT_ALIAS_ID=TSTALIASID\n# Authenticate via IAM Role or AWS SSO (never commit static keys)',
+          },
+        ];
+
+        return (
+          <div className="space-y-4">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
               {[
                 { id: 'boto3', label: 'Python (Boto3 SDK)' },
+                { id: 'aws-sdk-ts', label: 'TypeScript (AWS SDK v3)' },
                 { id: 'cdk', label: 'AWS CDK (TypeScript)' },
                 { id: 'terraform', label: 'Terraform (HCL)' },
                 { id: 'cloudformation', label: 'CloudFormation (YAML)' },
                 { id: 'openapi', label: 'OpenAPI 3.0 Schema' },
-                { id: 'lambda', label: 'Lambda Handler (Py)' }
+                { id: 'lambda', label: 'Lambda Handler (Py)' },
               ].map((fmt) => (
                 <button
                   key={fmt.id}
+                  type="button"
                   onClick={() => setIacFormat(fmt.id as any)}
-                  className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                  className={`px-3.5 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 border ${
                     iacFormat === fmt.id
-                      ? 'bg-slate-900 text-white shadow-xs'
-                      : 'bg-white text-slate-700 border border-slate-200 hover:border-slate-300'
+                      ? 'bg-slate-900 dark:bg-orange-600 text-white border-slate-900 dark:border-orange-600'
+                      : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-orange-400'
                   }`}
                 >
                   {fmt.label}
@@ -1748,34 +1930,20 @@ ${instructions
               ))}
             </div>
 
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => {
-                  onCopy(artifacts[iacFormat], `${agentName} - ${iacFormat.toUpperCase()}`);
-                  setCopied(true);
-                  setTimeout(() => setCopied(false), 2000);
-                }}
-                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold shadow-xs transition-all"
-              >
-                {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copied ? 'Copied Code!' : 'Copy Code'}</span>
-              </button>
-
-              <button
-                onClick={handleDownload}
-                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-bold shadow-xs transition-all"
-              >
-                <Download className="w-3.5 h-3.5 text-slate-600" />
-                <span>Download File</span>
-              </button>
-            </div>
+            <CodeOutputWorkbench
+              title={`Amazon Bedrock — ${agentName} (${iacFormat.toUpperCase()})`}
+              framework={`AWS Bedrock AgentCore (${iacFormat.toUpperCase()})`}
+              files={bedrockFiles}
+              installCommand={meta.install}
+              onCopy={onCopy}
+              defaultConvertTarget={
+                isTs ? 'Python 3.12 (Boto3)' : 'TypeScript (AWS SDK v3)'
+              }
+              resetKey={`${selectedPresetId}-${iacFormat}-${agentName}`}
+            />
           </div>
-
-          <div className="p-4 rounded-2xl bg-slate-950 text-slate-100 font-mono text-xs leading-relaxed overflow-x-auto shadow-2xl border border-slate-800 max-h-[600px] overflow-y-auto">
-            <pre className="whitespace-pre">{artifacts[iacFormat]}</pre>
-          </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Tab 6: Live Trace Simulator */}
       {activeStudioTab === 'trace-simulator' && (

@@ -135,16 +135,32 @@ export function resolveFrameworkPromptText(
     if (fw === 'ninestep' && p.expansionCard.frameworks.nineStep) return p.expansionCard.frameworks.nineStep;
   }
 
+  // Return hand-authored curated flagship prompt text verbatim on the primary prompt tab
+  if (fw === 'gepa' && p.prompt && p.prompt.trim()) {
+    return p.prompt;
+  }
+
+  const ctx = {
+    category: p.category,
+    section: p.section,
+    sectionName: p.sectionName,
+    roleDomain: p.roleDomain,
+    roleResponsibilities: p.roleResponsibilities,
+    contextVariables: p.contextVariables,
+    outputFormatSpec: p.outputFormatSpec,
+    constraints: p.constraints,
+  };
+
   switch (fw) {
     case 'gepa':
-      return buildGEPAPrompt(p.title, p.niche, p.role, p.difficulty);
+      return buildGEPAPrompt(p.title, p.niche, p.role, p.difficulty, ctx);
     case 'fable5':
-      return buildFable5Prompt(p.title, p.niche, p.role, p.difficulty);
+      return buildFable5Prompt(p.title, p.niche, p.role, p.difficulty, ctx);
     case 'gepaplus':
-      return buildGEPAPlusPrompt(p.title, p.niche, p.role, p.difficulty);
+      return buildGEPAPlusPrompt(p.title, p.niche, p.role, p.difficulty, ctx);
     case 'ninestep':
     default:
-      return buildNineStepPrompt(p.title, p.niche, p.role, p.difficulty);
+      return buildNineStepPrompt(p.title, p.niche, p.role, p.difficulty, ctx);
   }
 }
 
@@ -236,8 +252,14 @@ export function generatePromptExport(
           id: p.id,
           index: idx + 1,
           title: p.title,
+          category: p.category,
           niche: p.niche,
           role: p.role,
+          roleDomain: p.roleDomain,
+          section: p.section,
+          sectionName: p.sectionName,
+          batchNumber: p.batchNumber,
+          tags: p.tags,
           difficulty: p.difficulty,
           framework: p.framework,
           downloads: p.downloads,

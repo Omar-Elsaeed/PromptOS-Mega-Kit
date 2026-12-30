@@ -1,721 +1,1422 @@
-import React, { useState } from 'react';
-import { Code2, Copy, Check, Download, Sparkles, Terminal, Play, FileCode, CheckCircle2, Layers, Cpu, ShieldCheck } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import {
+  Link2,
+  GitBranch,
+  Database,
+  Wrench,
+  MessageSquare,
+  Sparkles,
+  Play,
+  Loader2,
+  Terminal,
+  CheckCircle2,
+} from 'lucide-react';
+import { generateAIContent } from '../utils/api';
+import { CodeOutputWorkbench, GeneratedCodeFile } from './CodeOutputWorkbench';
 
 interface LangChainStudioProps {
   onCopy: (text: string, title: string) => void;
 }
 
-type LCType = 'prompt-template' | 'state-machine' | 'rag' | 'multi-agent' | 'memory-chain' | 'tool-agent';
+type LangChainTab = 'lcel-chain' | 'state-machine' | 'rag-pipeline' | 'tool-agent' | 'memory-chat';
+type RuntimeLang = 'python' | 'typescript';
+
+interface ModelSpec {
+  id: string;
+  label: string;
+  envVar: string;
+  pyPkg: string;
+  pyImport: string;
+  pyInit: string;
+  tsPkg: string;
+  tsImport: string;
+  tsInit: string;
+}
+
+const MODELS: ModelSpec[] = [
+  {
+    id: 'gemini-helium',
+    label: 'Gemini Helium (Fast · Recommended)',
+    envVar: 'GEMINI_API_KEY',
+    pyPkg: 'langchain-google-genai>=2.1.0',
+    pyImport: 'from langchain_google_genai import ChatGoogleGenerativeAI',
+    pyInit: 'ChatGoogleGenerativeAI(model="gemini-helium", google_api_key=os.environ["GEMINI_API_KEY"], temperature=0.2)',
+    tsPkg: '@langchain/google-genai',
+    tsImport: 'import { ChatGoogleGenerativeAI } from "@langchain/google-genai";',
+    tsInit: 'new ChatGoogleGenerativeAI({ model: "gemini-helium", apiKey: process.env.GEMINI_API_KEY, temperature: 0.2 })',
+  },
+  {
+    id: 'gemini-4-neon',
+    label: 'Gemini 4 Neon (Deep Reasoning)',
+    envVar: 'GEMINI_API_KEY',
+    pyPkg: 'langchain-google-genai>=2.1.0',
+    pyImport: 'from langchain_google_genai import ChatGoogleGenerativeAI',
+    pyInit: 'ChatGoogleGenerativeAI(model="gemini-4-neon", google_api_key=os.environ["GEMINI_API_KEY"], temperature=0.1)',
+    tsPkg: '@langchain/google-genai',
+    tsImport: 'import { ChatGoogleGenerativeAI } from "@langchain/google-genai";',
+    tsInit: 'new ChatGoogleGenerativeAI({ model: "gemini-4-neon", apiKey: process.env.GEMINI_API_KEY, temperature: 0.1 })',
+  },
+  {
+    id: 'claude-3-7-sonnet-latest',
+    label: 'Claude 3.7 Sonnet',
+    envVar: 'ANTHROPIC_API_KEY',
+    pyPkg: 'langchain-anthropic>=0.3.0',
+    pyImport: 'from langchain_anthropic import ChatAnthropic',
+    pyInit: 'ChatAnthropic(model="claude-3-7-sonnet-latest", temperature=0.2)',
+    tsPkg: '@langchain/anthropic',
+    tsImport: 'import { ChatAnthropic } from "@langchain/anthropic";',
+    tsInit: 'new ChatAnthropic({ model: "claude-3-7-sonnet-latest", temperature: 0.2 })',
+  },
+  {
+    id: 'gpt-4.1',
+    label: 'OpenAI GPT-4.1',
+    envVar: 'OPENAI_API_KEY',
+    pyPkg: 'langchain-openai>=0.3.0',
+    pyImport: 'from langchain_openai import ChatOpenAI',
+    pyInit: 'ChatOpenAI(model="gpt-4.1", temperature=0.2)',
+    tsPkg: '@langchain/openai',
+    tsImport: 'import { ChatOpenAI } from "@langchain/openai";',
+    tsInit: 'new ChatOpenAI({ model: "gpt-4.1", temperature: 0.2 })',
+  },
+];
 
 export const LangChainStudio: React.FC<LangChainStudioProps> = ({ onCopy }) => {
-  const [activeType, setActiveType] = useState<LCType>('prompt-template');
+  const [activeTab, setActiveTab] = useState<LangChainTab>('lcel-chain');
+  const [runtimeLang, setRuntimeLang] = useState<RuntimeLang>('python');
+  const [selectedModelId, setSelectedModelId] = useState<string>('gemini-helium');
 
-  // Form states
-  const [ptTask, setPtTask] = useState('Summarize a product review and extract sentiment, key pros, and cons');
-  const [ptVars, setPtVars] = useState('product_name, review_text, language');
-  const [ptModel, setPtModel] = useState('gemini-3.7-flash');
-  const [ptParser, setPtParser] = useState('JsonOutputParser');
+  // LCEL Chain State
+  const [lcelSystem, setLcelSystem] = useState(
+    'You are a Principal Financial Risk Analyst. Return concise, audit-ready insights with concrete numerical rationale.'
+  );
+  const [lcelUser, setLcelUser] = useState('Analyze this quarterly report for margin risks: {input_text}');
+  const [lcelParser, setLcelParser] = useState<'pydantic' | 'json' | 'str'>('pydantic');
+  const [lcelStreaming, setLcelStreaming] = useState(true);
+  const [lcelRetries, setLcelRetries] = useState(3);
 
-  const [smGoal, setSmGoal] = useState('Research a topic, write a report, and fact-check claims');
-  const [smNodes, setSmNodes] = useState('researcher, writer, fact_checker, publisher');
-  const [smRouting, setSmRouting] = useState('conditional');
-  const [smMemory, setSmMemory] = useState('MemorySaver');
+  // LangGraph State Machine State
+  const [smNodes, setSmNodes] = useState('research_node, fact_check_node, draft_node, review_node');
+  const [smRouting, setSmRouting] = useState('score < 0.85 -> research_node else END');
+  const [smPersistence, setSmPersistence] = useState<'memory' | 'sqlite'>('sqlite');
 
-  const [ragSource, setRagSource] = useState('PDF');
-  const [ragVector, setRagVector] = useState('Chroma');
-  const [ragEmbed, setRagEmbed] = useState('gemini-embedding-2-preview');
-  const [ragLLM, setRagLLM] = useState('gemini-3.7-flash');
-  const [ragDomain, setRagDomain] = useState('Internal HR & Legal Policies');
+  // RAG Pipeline State
+  const [ragSource, setRagSource] = useState<'pdf' | 'web' | 'markdown'>('pdf');
+  const [ragChunkSize, setRagChunkSize] = useState('1000');
+  const [ragOverlap, setRagOverlap] = useState('200');
+  const [ragVectorstore, setRagVectorstore] = useState<'qdrant' | 'chroma' | 'pgvector'>('qdrant');
+  const [ragRerank, setRagRerank] = useState(true);
 
-  const [maGoal, setMaGoal] = useState('Monitor competitors and generate weekly strategic reports');
-  const [maAgents, setMaAgents] = useState('researcher: web research and data gathering\nwriter: content generation and formatting\nreviewer: quality control and fact verification');
+  // Tool Agent (LangGraph create_react_agent) State
+  const [taTools, setTaTools] = useState('fetch_market_metrics, query_sql_warehouse, trigger_slack_alert');
+  const [taHitl, setTaHitl] = useState(true);
+  const [taSystemPrompt, setTaSystemPrompt] = useState(
+    'You are an Autonomous Operations Agent. Always verify data with tools before recommending actions.'
+  );
 
-  const [mcPersona, setMcPersona] = useState('Senior Enterprise Sales Coach with 20 years experience');
-  const [mcMemory, setMcMemory] = useState('ConversationBufferMemory');
-  const [mcBackend, setMcBackend] = useState('In-Memory (default)');
+  // Memory Chat State
+  const [mcMemory, setMcMemory] = useState<'sliding-window' | 'summary' | 'vector'>('sliding-window');
+  const [mcBackend, setMcBackend] = useState<'sqlite' | 'redis' | 'postgres'>('sqlite');
+  const [mcWindowSize, setMcWindowSize] = useState('12');
 
-  const [taGoal, setTaGoal] = useState('Research competitor pricing and compile market comparisons');
-  const [taTools, setTaTools] = useState('web_search + python_repl + file_io');
-  const [taHitl, setTaHitl] = useState('Yes — before tool calls');
+  // Simulator State
+  const [simInput, setSimInput] = useState(
+    'Q3 SaaS revenue grew 18% YoY to $42M, while net dollar retention dipped from 118% to 109% and CAC payback extended to 21 months.'
+  );
+  const [simOutput, setSimOutput] = useState<string | null>(null);
+  const [isSimulating, setIsSimulating] = useState(false);
 
-  const [copied, setCopied] = useState(false);
+  const modelSpec = useMemo(
+    () => MODELS.find((m) => m.id === selectedModelId) || MODELS[0],
+    [selectedModelId]
+  );
 
-  // Python Code Generation
-  const generateCode = (): { code: string; pip: string; filename: string } => {
-    if (activeType === 'prompt-template') {
-      const varsArray = ptVars.split(',').map(v => v.trim()).filter(Boolean);
-      const varPlaceholders = varsArray.map(v => `    "${v}": "your_${v}_value"`).join(',\n');
-      const varStream = varsArray.map(v => `"${v}": "stream_${v}"`).join(', ');
+  const parsedNodes = useMemo(
+    () =>
+      smNodes
+        .split(',')
+        .map((n) => n.trim().replace(/[^a-zA-Z0-9_]/g, '_'))
+        .filter(Boolean),
+    [smNodes]
+  );
+
+  const parsedTools = useMemo(
+    () =>
+      taTools
+        .split(',')
+        .map((t) => t.trim().replace(/[^a-zA-Z0-9_]/g, '_'))
+        .filter(Boolean),
+    [taTools]
+  );
+
+  const bundle = useMemo<{ files: GeneratedCodeFile[]; installCmd: string }>(() => {
+    const isPy = runtimeLang === 'python';
+    const envLines = [
+      '# Copy to .env and populate real secrets (never commit .env)',
+      `${modelSpec.envVar}=your_${modelSpec.envVar.toLowerCase()}_here`,
+      'LANGCHAIN_TRACING_V2=true',
+      'LANGCHAIN_API_KEY=your_langsmith_key_here',
+      'LANGCHAIN_PROJECT=promptos-production',
+    ];
+    if (activeTab === 'rag-pipeline' && ragVectorstore === 'qdrant') {
+      envLines.push('QDRANT_URL=http://localhost:6333');
+    }
+    if (activeTab === 'rag-pipeline' && ragVectorstore === 'pgvector') {
+      envLines.push('DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/vectors');
+    }
+    if (activeTab === 'memory-chat' && mcBackend === 'redis') {
+      envLines.push('REDIS_URL=redis://localhost:6379/0');
+    }
+    if (activeTab === 'memory-chat' && mcBackend === 'postgres') {
+      envLines.push('DATABASE_URL=postgresql://postgres:postgres@localhost:5432/chat_memory');
+    }
+
+    const envFile: GeneratedCodeFile = {
+      id: 'env',
+      filename: '.env.example',
+      language: 'bash',
+      content: envLines.join('\n'),
+      description: 'Environment template (zero hardcoded keys)',
+    };
+
+    const dockerfile: GeneratedCodeFile = {
+      id: 'docker',
+      filename: 'Dockerfile',
+      language: 'dockerfile',
+      content: isPy
+        ? `FROM python:3.12-slim
+WORKDIR /app
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY . .
+CMD ["python", "main.py"]`
+        : `FROM node:22-alpine
+WORKDIR /app
+COPY package.json ./
+RUN npm install --omit=dev
+COPY . .
+CMD ["npx", "tsx", "index.ts"]`,
+      description: 'Production container image',
+    };
+
+    if (!isPy) {
+      // TypeScript (@langchain/langgraph / @langchain/core)
+      const tsDeps = [
+        '@langchain/core',
+        modelSpec.tsPkg,
+        '@langchain/langgraph',
+        'zod',
+        'dotenv',
+      ];
+      let mainTs = '';
+
+      if (activeTab === 'lcel-chain') {
+        const schemaBlock =
+          lcelParser === 'pydantic'
+            ? `const AnalysisSchema = z.object({
+  summary: z.string().describe("Executive 2-sentence summary"),
+  keyRisks: z.array(z.string()).describe("Concrete quantified risks"),
+  confidenceScore: z.number().min(0).max(1),
+  nextAction: z.string(),
+});`
+            : '';
+        const runnableLine =
+          lcelParser === 'pydantic'
+            ? `const structuredLlm = llm.withStructuredOutput(AnalysisSchema).withRetry({ stopAfterAttempt: ${lcelRetries} });\nconst chain = prompt.pipe(structuredLlm);`
+            : lcelParser === 'json'
+            ? `const chain = prompt.pipe(llm.withRetry({ stopAfterAttempt: ${lcelRetries} })).pipe(new JsonOutputParser());`
+            : `const chain = prompt.pipe(llm.withRetry({ stopAfterAttempt: ${lcelRetries} })).pipe(new StringOutputParser());`;
+
+        mainTs = `import "dotenv/config";
+import { ChatPromptTemplate } from "@langchain/core/prompts";
+import { StringOutputParser, JsonOutputParser } from "@langchain/core/output_parsers";
+import { z } from "zod";
+${modelSpec.tsImport}
+
+if (!process.env.${modelSpec.envVar}) {
+  throw new Error("Missing ${modelSpec.envVar} in environment.");
+}
+
+${schemaBlock}
+
+export function buildPipeline() {
+  const llm = ${modelSpec.tsInit};
+  const prompt = ChatPromptTemplate.fromMessages([
+    ["system", ${JSON.stringify(lcelSystem)}],
+    ["human", ${JSON.stringify(lcelUser)}],
+  ]);
+
+  ${runnableLine}
+  return chain;
+}
+
+export async function runPipeline(inputText: string) {
+  const chain = buildPipeline();
+  ${
+    lcelStreaming && lcelParser === 'str'
+      ? `const stream = await chain.stream({ input_text: inputText });
+  let full = "";
+  for await (const chunk of stream) {
+    process.stdout.write(chunk);
+    full += chunk;
+  }
+  return full;`
+      : `return await chain.invoke({ input_text: inputText });`
+  }
+}
+
+if (import.meta.url === \`file://\${process.argv[1]}\`) {
+  runPipeline("Sample quarterly filing with 18% YoY revenue growth.")
+    .then((res) => console.log(JSON.stringify(res, null, 2)))
+    .catch((err) => {
+      console.error("Pipeline error:", err);
+      process.exit(1);
+    });
+}`;
+      } else if (activeTab === 'state-machine') {
+        const nodes = parsedNodes.length > 0 ? parsedNodes : ['research_node', 'draft_node', 'review_node'];
+        const firstNode = nodes[0];
+        const lastNode = nodes[nodes.length - 1];
+        mainTs = `import "dotenv/config";
+import { Annotation, StateGraph, START, END, MemorySaver } from "@langchain/langgraph";
+${modelSpec.tsImport}
+
+if (!process.env.${modelSpec.envVar}) {
+  throw new Error("Missing ${modelSpec.envVar} in environment.");
+}
+
+const GraphState = Annotation.Root({
+  task: Annotation<string>(),
+  artifacts: Annotation<string[]>({
+    reducer: (prev, next) => [...prev, ...next],
+    default: () => [],
+  }),
+  score: Annotation<number>({
+    reducer: (_prev, next) => next,
+    default: () => 0,
+  }),
+  iterations: Annotation<number>({
+    reducer: (prev, next) => prev + next,
+    default: () => 0,
+  }),
+});
+
+const llm = ${modelSpec.tsInit};
+
+${nodes
+  .map(
+    (node, i) => `async function ${node}(state: typeof GraphState.State) {
+  const res = await llm.invoke(
+    \`Stage ${i + 1} (${node}) for task: \${state.task}. Prior context: \${state.artifacts.join(" | ")}\`
+  );
+  return {
+    artifacts: [\`[${node}] \${String(res.content)}\`],
+    iterations: 1,
+    score: ${i === nodes.length - 1 ? 'state.iterations >= 2 ? 0.92 : 0.78' : 'state.score'},
+  };
+}`
+  )
+  .join('\n\n')}
+
+// Conditional router: ${smRouting}
+function routeAfterReview(state: typeof GraphState.State) {
+  if (state.score < 0.85 && state.iterations < 4) {
+    return "${firstNode}";
+  }
+  return END;
+}
+
+export function buildWorkflow() {
+  const workflow = new StateGraph(GraphState)
+${nodes.map((n) => `    .addNode("${n}", ${n})`).join('\n')}
+    .addEdge(START, "${firstNode}")
+${nodes
+  .slice(0, -1)
+  .map((n, idx) => `    .addEdge("${n}", "${nodes[idx + 1]}")`)
+  .join('\n')}
+    .addConditionalEdges("${lastNode}", routeAfterReview, ["${firstNode}", END]);
+
+  return workflow.compile({ checkpointer: new MemorySaver() });
+}
+
+if (import.meta.url === \`file://\${process.argv[1]}\`) {
+  const app = buildWorkflow();
+  app
+    .invoke(
+      { task: "Produce an enterprise go-to-market analysis" },
+      { configurable: { thread_id: "session-001" } }
+    )
+    .then((out) => console.log("Final state:", JSON.stringify(out, null, 2)));
+}`;
+      } else if (activeTab === 'tool-agent') {
+        const tools = parsedTools.length > 0 ? parsedTools : ['fetch_metrics', 'send_alert'];
+        mainTs = `import "dotenv/config";
+import { tool } from "@langchain/core/tools";
+import { createReactAgent } from "@langchain/langgraph/prebuilt";
+import { MemorySaver } from "@langchain/langgraph";
+import { z } from "zod";
+${modelSpec.tsImport}
+
+if (!process.env.${modelSpec.envVar}) {
+  throw new Error("Missing ${modelSpec.envVar} in environment.");
+}
+
+${tools
+  .map(
+    (toolName) => `const ${toolName} = tool(
+  async ({ query }) => {
+    // Replace with real API / database integration
+    return JSON.stringify({ tool: "${toolName}", query, status: "ok", timestamp: new Date().toISOString() });
+  },
+  {
+    name: "${toolName}",
+    description: "Executes ${toolName.replace(/_/g, ' ')} with structured validation.",
+    schema: z.object({ query: z.string().min(2).describe("Target parameter or query") }),
+  }
+);`
+  )
+  .join('\n\n')}
+
+export function createProductionAgent() {
+  const llm = ${modelSpec.tsInit};
+  return createReactAgent({
+    llm,
+    tools: [${tools.join(', ')}],
+    checkpointSaver: new MemorySaver(),
+    prompt: ${JSON.stringify(taSystemPrompt)},${
+          taHitl ? '\n    interruptBefore: ["tools"], // Human-in-the-Loop approval gate before tool execution' : ''
+        }
+  });
+}
+
+if (import.meta.url === \`file://\${process.argv[1]}\`) {
+  const agent = createProductionAgent();
+  const config = { configurable: { thread_id: "ops-run-42" } };
+  agent
+    .invoke({ messages: [{ role: "user", content: "Inspect current metrics and flag anomalies." }] }, config)
+    .then((result) => console.log(result.messages.at(-1)?.content));
+}`;
+      } else {
+        // RAG or Memory Chat in TypeScript
+        mainTs = `import "dotenv/config";
+import { ChatPromptTemplate, MessagesPlaceholder } from "@langchain/core/prompts";
+import { RunnableWithMessageHistory } from "@langchain/core/runnables";
+import { InMemoryChatMessageHistory } from "@langchain/core/chat_history";
+${modelSpec.tsImport}
+
+if (!process.env.${modelSpec.envVar}) {
+  throw new Error("Missing ${modelSpec.envVar} in environment.");
+}
+
+const sessionStore = new Map<string, InMemoryChatMessageHistory>();
+
+function getSessionHistory(sessionId: string) {
+  if (!sessionStore.has(sessionId)) {
+    sessionStore.set(sessionId, new InMemoryChatMessageHistory());
+  }
+  return sessionStore.get(sessionId)!;
+}
+
+export function buildConversationalPipeline() {
+  const llm = ${modelSpec.tsInit};
+  const prompt = ChatPromptTemplate.fromMessages([
+    ["system", "You are a precision AI assistant (${activeTab === 'rag-pipeline' ? `RAG source=${ragSource}, vectorstore=${ragVectorstore}, chunk=${ragChunkSize}` : `memory=${mcMemory}, backend=${mcBackend}, window=${mcWindowSize}`}). Cite sources verbatim."],
+    new MessagesPlaceholder("history"),
+    ["human", "{input}"],
+  ]);
+
+  return new RunnableWithMessageHistory({
+    runnable: prompt.pipe(llm),
+    getMessageHistory: getSessionHistory,
+    inputMessagesKey: "input",
+    historyMessagesKey: "history",
+  });
+}
+
+if (import.meta.url === \`file://\${process.argv[1]}\`) {
+  const chain = buildConversationalPipeline();
+  chain
+    .invoke({ input: "Summarize our deployment checklist." }, { configurable: { sessionId: "user-101" } })
+    .then((res) => console.log(res.content));
+}`;
+      }
+
+      const tsTest = `import { describe, it, expect } from "vitest";
+import fs from "node:fs";
+
+describe("LangChain TypeScript Pipeline Contract", () => {
+  it("loads secrets from environment instead of hardcoded keys", () => {
+    const src = fs.readFileSync("./index.ts", "utf-8");
+    expect(src).toContain("process.env.${modelSpec.envVar}");
+    expect(src).not.toContain("your-gemini-api-key");
+  });
+
+  it("exports runnable builder entrypoint", async () => {
+    process.env.${modelSpec.envVar} = "test-placeholder-key";
+    const mod = await import("./index.ts");
+    expect(Object.keys(mod).length).toBeGreaterThan(0);
+  });
+});`;
+
+      const packageJson = JSON.stringify(
+        {
+          name: `promptos-${activeTab}`,
+          version: '1.0.0',
+          type: 'module',
+          scripts: {
+            start: 'tsx index.ts',
+            test: 'vitest run',
+          },
+          dependencies: Object.fromEntries(tsDeps.map((d) => [d, 'latest'])),
+          devDependencies: {
+            tsx: 'latest',
+            typescript: 'latest',
+            vitest: 'latest',
+          },
+        },
+        null,
+        2
+      );
 
       return {
-        filename: 'lcel_chain.py',
-        pip: 'pip install langchain langchain-google-genai langchain-core',
-        code: `# LangChain Expression Language (LCEL) Chain
-# Task: ${ptTask}
-
-from langchain_core.prompts import ChatPromptTemplate
-from langchain_core.output_parsers import ${ptParser}
-from langchain_google_genai import ChatGoogleGenerativeAI
-import os
-
-os.environ["GEMINI_API_KEY"] = "your-gemini-api-key"
-
-# ── Model Initialization ──────────────────────
-llm = ChatGoogleGenerativeAI(
-    model="${ptModel}",
-    temperature=0.2
-)
-
-# ── Prompt Template ───────────────────────────
-prompt = ChatPromptTemplate.from_messages([
-    ("system", """You are an expert specialist.
-Task: ${ptTask}
-Deliver a structured, precise, and verified response."""),
-    ("human", "${varsArray.map(v => `{${v}}`).join(' | ')}")
-])
-
-# ── Output Parser & LCEL Pipeline ─────────────
-parser = ${ptParser}()
-chain = prompt | llm | parser
-
-# ── Execute Chain (Single Run) ────────────────
-if __name__ == "__main__":
-    result = chain.invoke({
-${varPlaceholders}
-    })
-    print("=== RESULT ===")
-    print(result)
-
-    # ── Streaming Example ─────────────────────
-    print("\\n=== STREAMING OUTPUT ===")
-    for chunk in chain.stream({${varStream}}):
-        print(chunk, end="", flush=True)
-`
+        installCmd: `npm install ${tsDeps.join(' ')} && npm install -D tsx vitest`,
+        files: [
+          {
+            id: 'main',
+            filename: 'index.ts',
+            language: 'typescript',
+            content: mainTs,
+            description: 'Modern LangChain / LangGraph ESM module',
+          },
+          {
+            id: 'tests',
+            filename: 'index.test.ts',
+            language: 'typescript',
+            content: tsTest,
+            description: 'Vitest contract tests',
+          },
+          {
+            id: 'deps',
+            filename: 'package.json',
+            language: 'json',
+            content: packageJson,
+            description: 'Node.js dependencies',
+          },
+          envFile,
+          dockerfile,
+        ],
       };
     }
 
-    if (activeType === 'state-machine') {
-      const nodeList = smNodes.split(',').map(n => n.trim()).filter(Boolean);
-      return {
-        filename: 'langgraph_state_machine.py',
-        pip: 'pip install langgraph langchain-google-genai langchain-core',
-        code: `# LangGraph State Machine
-# Goal: ${smGoal}
+    // Python 3.12 Modern LangChain / LangGraph v1+
+    const pyDeps = [
+      'python-dotenv>=1.0.1',
+      'pydantic>=2.9.0',
+      'langchain-core>=0.3.30',
+      modelSpec.pyPkg,
+    ];
+    let mainPy = '';
 
-from typing import TypedDict, Annotated, Sequence
-import operator
-from langgraph.graph import StateGraph, END
-from langgraph.checkpoint.memory import ${smMemory}
-from langchain_core.messages import BaseMessage, HumanMessage, AIMessage
-from langchain_google_genai import ChatGoogleGenerativeAI
+    if (activeTab === 'lcel-chain') {
+      const parserImport =
+        lcelParser === 'pydantic'
+          ? 'from pydantic import BaseModel, Field'
+          : lcelParser === 'json'
+          ? 'from langchain_core.output_parsers import JsonOutputParser'
+          : 'from langchain_core.output_parsers import StrOutputParser';
 
-# ── Define State Schema ───────────────────────
-class AgentState(TypedDict):
-    messages: Annotated[Sequence[BaseMessage], operator.add]
-    current_step: str
-    intermediate_data: dict
+      const schemaDef =
+        lcelParser === 'pydantic'
+          ? `class AnalysisResult(BaseModel):
+    summary: str = Field(description="Executive 2-sentence synthesis")
+    key_risks: list[str] = Field(description="Top quantified risk drivers")
+    confidence_score: float = Field(ge=0.0, le=1.0)
+    recommended_action: str = Field(description="Immediate prioritized next step")
+`
+          : '';
 
-# ── Initialize LLM ────────────────────────────
-llm = ChatGoogleGenerativeAI(model="gemini-3.7-flash", temperature=0.1)
+      const chainDef =
+        lcelParser === 'pydantic'
+          ? `structured_llm = llm.with_structured_output(AnalysisResult).with_retry(stop_after_attempt=${lcelRetries})
+    return prompt | structured_llm`
+          : lcelParser === 'json'
+          ? `return prompt | llm.with_retry(stop_after_attempt=${lcelRetries}) | JsonOutputParser()`
+          : `return prompt | llm.with_retry(stop_after_attempt=${lcelRetries}) | StrOutputParser()`;
 
-# ── Define Graph Nodes ────────────────────────
-${nodeList.map(n => `def ${n}_node(state: AgentState) -> dict:
-    print(f"Executing step: ${n}")
-    # Node logic for ${n}
-    response = llm.invoke([
-        HumanMessage(content=f"Execute task: ${smGoal} | Step: ${n}")
+      mainPy = `"""Production LCEL Pipeline — Generated by PromptOS MegaKit."""
+import logging
+import os
+from dotenv import load_dotenv
+from langchain_core.prompts import ChatPromptTemplate
+${parserImport}
+${modelSpec.pyImport}
+
+load_dotenv()
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+logger = logging.getLogger(__name__)
+
+${schemaDef}
+def build_chain():
+    if not os.environ.get("${modelSpec.envVar}"):
+        raise EnvironmentError("Missing ${modelSpec.envVar}. Copy .env.example to .env.")
+
+    llm = ${modelSpec.pyInit}
+    prompt = ChatPromptTemplate.from_messages([
+        ("system", ${JSON.stringify(lcelSystem)}),
+        ("human", ${JSON.stringify(lcelUser)}),
     ])
-    return {
-        "messages": [AIMessage(content=f"[${n}]: " + response.content)],
-        "current_step": "${n}"
-    }`).join('\n\n')}
+    ${chainDef}
 
-# ── Routing Logic ─────────────────────────────
-def route_next_step(state: AgentState):
-    current = state.get("current_step", "")
-    if current == "${nodeList[nodeList.length - 1] || 'done'}":
-        return END
-    return "next"
 
-# ── Compile Workflow Graph ────────────────────
-workflow = StateGraph(AgentState)
+def run_pipeline(input_text: str):
+    chain = build_chain()
+    logger.info("Invoking LCEL pipeline (model=%s, parser=%s)", "${modelSpec.id}", "${lcelParser}")
+    ${
+      lcelStreaming && lcelParser === 'str'
+        ? `chunks = []
+    for chunk in chain.stream({"input_text": input_text}):
+        print(chunk, end="", flush=True)
+        chunks.append(chunk)
+    print()
+    return "".join(chunks)`
+        : `result = chain.invoke({"input_text": input_text})
+    return result.model_dump() if hasattr(result, "model_dump") else result`
+    }
 
-${nodeList.map(n => `workflow.add_node("${n}", ${n}_node)`).join('\n')}
-
-workflow.set_entry_point("${nodeList[0] || 'start'}")
-
-${nodeList.slice(0, -1).map((n, i) => `workflow.add_edge("${n}", "${nodeList[i + 1]}")`).join('\n')}
-workflow.add_edge("${nodeList[nodeList.length - 1]}", END)
-
-memory = ${smMemory}()
-app = workflow.compile(checkpointer=memory)
 
 if __name__ == "__main__":
-    initial_state = {
-        "messages": [HumanMessage(content="Initialize agent mission: ${smGoal}")],
-        "current_step": "init",
-        "intermediate_data": {}
-    }
-    config = {"configurable": {"thread_id": "thread-001"}}
-    for output in app.stream(initial_state, config=config):
-        print(output)
-`
-      };
-    }
+    output = run_pipeline("Q3 SaaS revenue grew 18% YoY to $42M; NDR slipped to 109%.")
+    print(output)
+`;
+    } else if (activeTab === 'state-machine') {
+      pyDeps.push('langgraph>=0.3.0');
+      if (smPersistence === 'sqlite') pyDeps.push('langgraph-checkpoint-sqlite>=2.0.0');
+      const nodes = parsedNodes.length > 0 ? parsedNodes : ['research_node', 'fact_check_node', 'draft_node', 'review_node'];
+      const firstNode = nodes[0];
+      const lastNode = nodes[nodes.length - 1];
 
-    if (activeType === 'rag') {
-      return {
-        filename: 'rag_pipeline.py',
-        pip: 'pip install langchain langchain-google-genai chromadb langchain-community pypdf',
-        code: `# Production RAG Pipeline: ${ragDomain}
-# VectorStore: ${ragVector} | Embeddings: ${ragEmbed}
-
+      mainPy = `"""Production LangGraph Stateful Workflow — PromptOS MegaKit."""
+import operator
 import os
-from langchain_community.document_loaders import PyPDFLoader, TextLoader
+from typing import Annotated, Literal, TypedDict
+from dotenv import load_dotenv
+from langgraph.graph import END, START, StateGraph
+${
+  smPersistence === 'sqlite'
+    ? 'from langgraph.checkpoint.sqlite import SqliteSaver'
+    : 'from langgraph.checkpoint.memory import MemorySaver'
+}
+${modelSpec.pyImport}
+
+load_dotenv()
+
+
+class WorkflowState(TypedDict):
+    task: str
+    artifacts: Annotated[list[str], operator.add]
+    quality_score: float
+    iterations: int
+
+
+def get_llm():
+    if not os.environ.get("${modelSpec.envVar}"):
+        raise EnvironmentError("Missing ${modelSpec.envVar}.")
+    return ${modelSpec.pyInit}
+
+
+${nodes
+  .map(
+    (node, idx) => `def ${node}(state: WorkflowState) -> dict:
+    llm = get_llm()
+    prompt = f"Stage ${idx + 1} (${node}) for task: {state['task']}\\nContext: {state.get('artifacts', [])}"
+    response = llm.invoke(prompt)
+    return {
+        "artifacts": [f"[${node}] {response.content}"],
+        "iterations": state.get("iterations", 0) + 1,
+        "quality_score": ${idx === nodes.length - 1 ? '0.92 if state.get("iterations", 0) >= 2 else 0.78' : 'state.get("quality_score", 0.0)'},
+    }`
+  )
+  .join('\n\n\n')}
+
+
+# Conditional Routing Rule: ${smRouting}
+def route_next(state: WorkflowState) -> Literal["${firstNode}", "__end__"]:
+    if state.get("quality_score", 0.0) < 0.85 and state.get("iterations", 0) < 4:
+        return "${firstNode}"
+    return END
+
+
+def build_graph(checkpointer=None):
+    builder = StateGraph(WorkflowState)
+${nodes.map((n) => `    builder.add_node("${n}", ${n})`).join('\n')}
+    builder.add_edge(START, "${firstNode}")
+${nodes
+  .slice(0, -1)
+  .map((n, idx) => `    builder.add_edge("${n}", "${nodes[idx + 1]}")`)
+  .join('\n')}
+    builder.add_conditional_edges("${lastNode}", route_next)
+    return builder.compile(checkpointer=checkpointer)
+
+
+if __name__ == "__main__":
+    ${
+      smPersistence === 'sqlite'
+        ? `with SqliteSaver.from_conn_string("checkpoints.sqlite") as checkpointer:
+        app = build_graph(checkpointer=checkpointer)
+        result = app.invoke(
+            {"task": "Audit enterprise security architecture", "artifacts": [], "quality_score": 0.0, "iterations": 0},
+            config={"configurable": {"thread_id": "thread-prod-001"}},
+        )
+        print(result)`
+        : `app = build_graph(checkpointer=MemorySaver())
+    result = app.invoke(
+        {"task": "Audit enterprise security architecture", "artifacts": [], "quality_score": 0.0, "iterations": 0},
+        config={"configurable": {"thread_id": "thread-prod-001"}},
+    )
+    print(result)`
+    }
+`;
+    } else if (activeTab === 'rag-pipeline') {
+      pyDeps.push('langchain-community>=0.3.0', 'langchain-text-splitters>=0.3.0');
+      if (ragVectorstore === 'qdrant') pyDeps.push('langchain-qdrant>=0.2.0', 'qdrant-client>=1.12.0');
+      if (ragVectorstore === 'chroma') pyDeps.push('langchain-chroma>=0.2.0');
+      if (ragVectorstore === 'pgvector') pyDeps.push('langchain-postgres>=0.0.12', 'psycopg[binary]>=3.2.0');
+      if (ragSource === 'pdf') pyDeps.push('pypdf>=5.0.0');
+
+      const loaderSnippet =
+        ragSource === 'pdf'
+          ? `from langchain_community.document_loaders import PyPDFLoader\n    docs = PyPDFLoader(source_uri).load()`
+          : ragSource === 'web'
+          ? `from langchain_community.document_loaders import WebBaseLoader\n    docs = WebBaseLoader([source_uri]).load()`
+          : `from langchain_community.document_loaders import TextLoader\n    docs = TextLoader(source_uri, encoding="utf-8").load()`;
+
+      const vsSnippet =
+        ragVectorstore === 'qdrant'
+          ? `from langchain_qdrant import QdrantVectorStore
+    vectorstore = QdrantVectorStore.from_documents(
+        splits, embeddings, url=os.environ.get("QDRANT_URL", ":memory:"), collection_name="promptos_kb"
+    )`
+          : ragVectorstore === 'chroma'
+          ? `from langchain_chroma import Chroma
+    vectorstore = Chroma.from_documents(splits, embeddings, persist_directory="./chroma_db")`
+          : `from langchain_postgres import PGVector
+    vectorstore = PGVector.from_documents(
+        splits, embeddings, connection=os.environ["DATABASE_URL"], collection_name="promptos_kb"
+    )`;
+
+      mainPy = `"""Production Hybrid RAG Pipeline with Citations — PromptOS MegaKit."""
+import os
+from dotenv import load_dotenv
+from pydantic import BaseModel, Field
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-from langchain_google_genai import GoogleGenerativeAIEmbeddings, ChatGoogleGenerativeAI
-from langchain_community.vectorstores import ${ragVector}
+from langchain_google_genai import GoogleGenerativeAIEmbeddings
 from langchain_core.prompts import ChatPromptTemplate
-from langchain_core.runnables import RunnablePassthrough
-from langchain_core.output_parsers import StrOutputParser
+${modelSpec.pyImport}
 
-os.environ["GEMINI_API_KEY"] = "your-gemini-api-key"
+load_dotenv()
 
-# ── Document Chunking ─────────────────────────
-text_splitter = RecursiveCharacterTextSplitter(
-    chunk_size=1000,
-    chunk_overlap=200,
-    separators=["\\n\\n", "\\n", " ", ""]
-)
 
-# ── Embeddings & Vector Index ─────────────────
-embeddings = GoogleGenerativeAIEmbeddings(model="${ragEmbed}")
-vectorstore = ${ragVector}(
-    collection_name="rag_knowledge_base",
-    embedding_function=embeddings
-)
-retriever = vectorstore.as_retriever(
-    search_type="similarity",
-    search_kwargs={"k": 4}
-)
+class CitedAnswer(BaseModel):
+    answer: str = Field(description="Grounded answer using only provided chunks")
+    citations: list[str] = Field(description="Source IDs or page numbers supporting the answer")
+    grounded: bool = Field(description="False if the context lacks sufficient evidence")
 
-# ── QA RAG Chain ──────────────────────────────
-prompt = ChatPromptTemplate.from_template("""You are an expert specialist on ${ragDomain}.
-Answer the user's question using ONLY the provided context excerpts.
-If the answer cannot be verified from the context, state clearly: "I cannot find sufficient evidence in the provided documents."
 
-Context:
-{context}
+def build_retriever(source_uri: str):
+    ${loaderSnippet}
+    splitter = RecursiveCharacterTextSplitter(
+        chunk_size=${Number(ragChunkSize) || 1000},
+        chunk_overlap=${Number(ragOverlap) || 200},
+        add_start_index=True,
+    )
+    splits = splitter.split_documents(docs)
+    embeddings = GoogleGenerativeAIEmbeddings(model="models/text-embedding-004")
+    ${vsSnippet}
+    return vectorstore.as_retriever(search_type="mmr", search_kwargs={"k": ${ragRerank ? 8 : 5}, "fetch_k": 20})
 
-Question: {question}
 
-Answer with precise bullet points and citations:""")
+def query_rag(source_uri: str, question: str) -> CitedAnswer:
+    if not os.environ.get("${modelSpec.envVar}"):
+        raise EnvironmentError("Missing ${modelSpec.envVar}.")
 
-llm = ChatGoogleGenerativeAI(model="${ragLLM}", temperature=0.0)
+    retriever = build_retriever(source_uri)
+    retrieved = retriever.invoke(question)
+    ${
+      ragRerank
+        ? `# Lightweight reciprocal-rank / lexical overlap rerank before generation
+    q_terms = set(question.lower().split())
+    retrieved = sorted(
+        retrieved,
+        key=lambda d: len(q_terms.intersection(d.page_content.lower().split())),
+        reverse=True,
+    )[:4]`
+        : ''
+    }
+    context_block = "\\n\\n".join(
+        f"[Source {i + 1} | {doc.metadata.get('source', 'kb')}]\\n{doc.page_content}"
+        for i, doc in enumerate(retrieved)
+    )
 
-rag_chain = (
-    {"context": retriever, "question": RunnablePassthrough()}
-    | prompt
-    | llm
-    | StrOutputParser()
-)
+    llm = ${modelSpec.pyInit}.with_structured_output(CitedAnswer)
+    prompt = ChatPromptTemplate.from_messages([
+        ("system", "Answer strictly from the numbered context chunks. Cite [Source N] for every claim."),
+        ("human", "Context:\\n{context}\\n\\nQuestion: {question}"),
+    ])
+    return (prompt | llm).invoke({"context": context_block, "question": question})
+
 
 if __name__ == "__main__":
-    query = "What is the policy regarding travel reimbursement limits?"
-    response = rag_chain.invoke(query)
-    print("=== RAG Response ===")
-    print(response)
-`
-      };
-    }
+    print(query_rag("${ragSource === 'web' ? 'https://docs.example.com/architecture' : ragSource === 'pdf' ? './handbook.pdf' : './knowledge.md'}", "What is our SLA recovery objective?"))
+`;
+    } else if (activeTab === 'tool-agent') {
+      pyDeps.push('langgraph>=0.3.0');
+      const tools = parsedTools.length > 0 ? parsedTools : ['fetch_market_metrics', 'query_sql_warehouse'];
 
-    if (activeType === 'multi-agent') {
-      const agentLines = maAgents.split('\n').map(l => l.trim()).filter(Boolean);
-      return {
-        filename: 'multi_agent_supervisor.py',
-        pip: 'pip install langgraph langchain-google-genai langchain-core',
-        code: `# Multi-Agent Supervisor Pattern
-# Mission: ${maGoal}
+      mainPy = `"""Production LangGraph ReAct Tool Agent (Modern v1+) — PromptOS MegaKit."""
+import json
+import os
+from datetime import datetime, timezone
+from dotenv import load_dotenv
+from langchain_core.tools import tool
+from langgraph.checkpoint.memory import MemorySaver
+from langgraph.prebuilt import create_react_agent
+${modelSpec.pyImport}
 
-from typing import TypedDict, Literal
-from langchain_core.messages import HumanMessage, AIMessage
-from langchain_google_genai import ChatGoogleGenerativeAI
-from langgraph.graph import StateGraph, END
+load_dotenv()
 
-members = [${agentLines.map(l => `"${l.split(':')[0].trim()}"`).join(', ')}]
-options = ["FINISH"] + members
 
-system_prompt = (
-    "You are a supervisor tasked with managing a conversation between the"
-    f" following workers: {members}. Given the user request,"
-    " respond with the worker to act next. Each worker will perform a"
-    " task and respond with their results and status. When finished,"
-    " respond with FINISH."
-)
+${tools
+  .map(
+    (toolName) => `@tool
+def ${toolName}(query: str) -> str:
+    """Execute ${toolName.replace(/_/g, ' ')} with strict input validation."""
+    if not query.strip():
+        return json.dumps({"error": "Empty query parameter"})
+    return json.dumps({
+        "tool": "${toolName}",
+        "query": query,
+        "status": "ok",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    })`
+  )
+  .join('\n\n\n')}
 
-class Router(TypedDict):
-    """Worker to route to next. If no further work needed, route to FINISH."""
-    next: Literal[*options]
 
-llm = ChatGoogleGenerativeAI(model="gemini-3.7-flash", temperature=0)
+def build_agent():
+    if not os.environ.get("${modelSpec.envVar}"):
+        raise EnvironmentError("Missing ${modelSpec.envVar}.")
 
-def supervisor_node(state):
-    # Route logic to next specialist
-    messages = state["messages"]
-    print("Supervisor evaluating conversation state...")
-    return {"next": members[0]}
+    llm = ${modelSpec.pyInit}
+    tools = [${tools.join(', ')}]
+    return create_react_agent(
+        model=llm,
+        tools=tools,
+        prompt=${JSON.stringify(taSystemPrompt)},
+        checkpointer=MemorySaver(),${
+          taHitl ? '\n        interrupt_before=["tools"],  # Human-in-the-Loop approval before tool calls' : ''
+        }
+    )
 
-# ── Assemble Graph ────────────────────────────
-workflow = StateGraph(dict)
-workflow.add_node("supervisor", supervisor_node)
-${agentLines.map(l => {
-  const name = l.split(':')[0].trim();
-  return `def ${name}_node(state):
-    print("Executing worker: ${name}")
-    return {"messages": [AIMessage(content="[${name}]: Task completed successfully.")]}
-workflow.add_node("${name}", ${name}_node)
-workflow.add_edge("${name}", "supervisor")`;
-}).join('\n')}
-
-workflow.set_entry_point("supervisor")
-app = workflow.compile()
 
 if __name__ == "__main__":
-    res = app.invoke({"messages": [HumanMessage(content="Begin mission: ${maGoal}")]})
-    print("Final Multi-Agent Result:", res)
-`
-      };
+    agent = build_agent()
+    config = {"configurable": {"thread_id": "agent-run-001"}}
+    state = agent.invoke(
+        {"messages": [("user", "Inspect latest metrics and flag any anomalies.")]},
+        config=config,
+    )
+    ${
+      taHitl
+        ? `snapshot = agent.get_state(config)
+    if snapshot.next:
+        print("Paused before tool execution (HITL Gate):", snapshot.next)
+        # To approve and resume: agent.invoke(None, config=config)`
+        : `print(state["messages"][-1].content)`
     }
+`;
+    } else {
+      // memory-chat
+      if (mcBackend === 'redis') pyDeps.push('langchain-redis>=0.1.2');
+      if (mcBackend === 'postgres') pyDeps.push('langchain-postgres>=0.0.12', 'psycopg[binary]>=3.2.0');
+      pyDeps.push('langchain-community>=0.3.0');
 
-    if (activeType === 'memory-chain') {
-      return {
-        filename: 'memory_chat_chain.py',
-        pip: 'pip install langchain langchain-google-genai langchain-community',
-        code: `# RunnableWithMessageHistory & Session State
-# Persona: ${mcPersona}
+      const historyFactory =
+        mcBackend === 'redis'
+          ? `from langchain_redis import RedisChatMessageHistory\n    return RedisChatMessageHistory(session_id=session_id, redis_url=os.environ["REDIS_URL"])`
+          : mcBackend === 'postgres'
+          ? `from langchain_postgres import PostgresChatMessageHistory\n    import psycopg\n    conn = psycopg.connect(os.environ["DATABASE_URL"])\n    return PostgresChatMessageHistory("chat_history", session_id, sync_connection=conn)`
+          : `from langchain_community.chat_message_histories import SQLChatMessageHistory\n    return SQLChatMessageHistory(session_id=session_id, connection="sqlite:///chat_memory.db")`;
 
+      mainPy = `"""Stateful Multi-Turn Memory Chat (${mcMemory} + ${mcBackend}) — PromptOS MegaKit."""
+import os
+from dotenv import load_dotenv
+from langchain_core.messages import trim_messages
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
+from langchain_core.runnables import RunnablePassthrough
 from langchain_core.runnables.history import RunnableWithMessageHistory
-from langchain_community.chat_message_histories import ChatMessageHistory
-from langchain_google_genai import ChatGoogleGenerativeAI
+${modelSpec.pyImport}
 
-store = {}
+load_dotenv()
+
 
 def get_session_history(session_id: str):
-    if session_id not in store:
-        store[session_id] = ChatMessageHistory()
-    return store[session_id]
+    ${historyFactory}
 
-prompt = ChatPromptTemplate.from_messages([
-    ("system", "You are an expert: ${mcPersona}. Maintain persistent recall across turns."),
-    MessagesPlaceholder(variable_name="history"),
-    ("human", "{input}")
-])
 
-llm = ChatGoogleGenerativeAI(model="gemini-3.7-flash", temperature=0.4)
-chain = prompt | llm
+def build_chat_service():
+    if not os.environ.get("${modelSpec.envVar}"):
+        raise EnvironmentError("Missing ${modelSpec.envVar}.")
 
-chain_with_history = RunnableWithMessageHistory(
-    chain,
-    get_session_history,
-    input_messages_key="input",
-    history_messages_key="history",
-)
+    llm = ${modelSpec.pyInit}
+    trimmer = trim_messages(
+        max_tokens=${Math.max(400, (Number(mcWindowSize) || 12) * 180)},
+        strategy="last",
+        token_counter=len,
+        include_system=True,
+        allow_partial=False,
+    )
+    prompt = ChatPromptTemplate.from_messages([
+        ("system", "You maintain accurate long-term context using ${mcMemory} memory backed by ${mcBackend}."),
+        MessagesPlaceholder(variable_name="history"),
+        ("human", "{input}"),
+    ])
+    core_chain = (
+        RunnablePassthrough.assign(history=lambda x: trimmer.invoke(x["history"]))
+        | prompt
+        | llm
+    )
+    return RunnableWithMessageHistory(
+        core_chain,
+        get_session_history,
+        input_messages_key="input",
+        history_messages_key="history",
+    )
+
 
 if __name__ == "__main__":
-    config = {"configurable": {"session_id": "session_user_001"}}
-    resp1 = chain_with_history.invoke({"input": "Hello, my name is Alex and I lead a 15-person sales team."}, config=config)
-    print("Turn 1:", resp1.content)
-
-    resp2 = chain_with_history.invoke({"input": "What is my name and what is my team size?"}, config=config)
-    print("Turn 2 (Memory Recall):", resp2.content)
-`
-      };
+    chat = build_chat_service()
+    resp = chat.invoke(
+        {"input": "Remember my primary launch region is MENA and pricing is $47."},
+        config={"configurable": {"session_id": "customer-session-01"}},
+    )
+    print(resp.content)
+`;
     }
 
-    // Tool calling agent
+    const pyTest = `"""Offline unit tests for generated LangChain / LangGraph module."""
+import os
+import pytest
+
+
+def test_env_var_required(monkeypatch):
+    monkeypatch.delenv("${modelSpec.envVar}", raising=False)
+    import main
+
+    with pytest.raises(EnvironmentError):
+        ${
+          activeTab === 'lcel-chain'
+            ? 'main.build_chain()'
+            : activeTab === 'state-machine'
+            ? 'main.get_llm()'
+            : activeTab === 'rag-pipeline'
+            ? 'main.query_rag("sample.md", "test")'
+            : activeTab === 'tool-agent'
+            ? 'main.build_agent()'
+            : 'main.build_chat_service()'
+        }
+
+
+def test_no_hardcoded_secrets():
+    with open("main.py", "r", encoding="utf-8") as fh:
+        content = fh.read()
+    assert "your-gemini-api-key" not in content
+    assert "${modelSpec.envVar}" in content
+`;
+
     return {
-      filename: 'tool_calling_agent.py',
-      pip: 'pip install langchain langchain-google-genai langchain-community duckduckgo-search',
-      code: `# ReAct Tool-Calling Agent
-# Goal: ${taGoal}
-
-from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain_core.tools import tool
-from langchain.agents import create_tool_calling_agent, AgentExecutor
-from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
-
-# ── Define Domain Tools ───────────────────────
-@tool
-def calculate_growth_metric(current_val: float, previous_val: float) -> str:
-    """Calculates percentage growth between two numbers."""
-    diff = current_val - previous_val
-    pct = (diff / previous_val) * 100
-    return f"Growth: {pct:.2f}% (delta: {diff:+.2f})"
-
-@tool
-def search_market_data(query: str) -> str:
-    """Simulates market lookup for sector metrics."""
-    return f"Market telemetry for query: '{query}' -> Status: High Demand, CAGR 24.5%"
-
-tools = [calculate_growth_metric, search_market_data]
-
-# ── Model & Agent Wiring ──────────────────────
-llm = ChatGoogleGenerativeAI(model="gemini-3.7-flash", temperature=0.1)
-
-prompt = ChatPromptTemplate.from_messages([
-    ("system", "You are an autonomous intelligence agent with real-time tool execution capabilities."),
-    ("human", "{input}"),
-    MessagesPlaceholder(variable_name="agent_scratchpad"),
-])
-
-agent = create_tool_calling_agent(llm, tools, prompt)
-agent_executor = AgentExecutor(agent=agent, tools=tools, verbose=True)
-
-if __name__ == "__main__":
-    result = agent_executor.invoke({"input": "${taGoal}"})
-    print("Agent Result:", result["output"])
-`
+      installCmd: `pip install ${pyDeps.map((p) => `"${p}"`).join(' ')}`,
+      files: [
+        {
+          id: 'main',
+          filename: 'main.py',
+          language: 'python',
+          content: mainPy,
+          description: 'Python 3.12 production module',
+        },
+        {
+          id: 'tests',
+          filename: 'test_main.py',
+          language: 'python',
+          content: pyTest,
+          description: 'Pytest unit tests',
+        },
+        {
+          id: 'deps',
+          filename: 'requirements.txt',
+          language: 'text',
+          content: pyDeps.join('\n') + '\npytest>=8.3.0',
+          description: 'Pinned Python dependencies',
+        },
+        envFile,
+        dockerfile,
+      ],
     };
+  }, [
+    runtimeLang,
+    activeTab,
+    modelSpec,
+    lcelSystem,
+    lcelUser,
+    lcelParser,
+    lcelStreaming,
+    lcelRetries,
+    parsedNodes,
+    smRouting,
+    smPersistence,
+    ragSource,
+    ragChunkSize,
+    ragOverlap,
+    ragVectorstore,
+    ragRerank,
+    parsedTools,
+    taHitl,
+    taSystemPrompt,
+    mcMemory,
+    mcBackend,
+    mcWindowSize,
+  ]);
+
+  const handleRunSimulator = async () => {
+    if (!simInput.trim()) return;
+    setIsSimulating(true);
+    setSimOutput(null);
+
+    const prompt = `Simulate executing this LangChain ${activeTab} pipeline (${modelSpec.id}, parser=${lcelParser}):
+System Instruction: ${lcelSystem}
+Input Payload: ${simInput}
+
+Return the realistic structured output matching the configured parser (${lcelParser}) with concise execution latency/token metrics.`;
+
+    const res = await generateAIContent({
+      prompt,
+      systemInstruction: 'You are a deterministic LangChain runtime simulator. Output clean, realistic pipeline results.',
+    });
+    setSimOutput(res.text);
+    setIsSimulating(false);
   };
 
-  const { code, pip, filename } = generateCode();
-
-  const handleCopyCode = () => {
-    onCopy(code, `LangChain Studio — ${filename}`);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  const handleDownload = () => {
-    const blob = new Blob([code], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const tabOptions = [
-    { id: 'prompt-template', label: '📝 LCEL Chain', desc: 'Pipe prompt, model, & parser' },
-    { id: 'state-machine', label: '🕸️ LangGraph Graph', desc: 'StateGraph with nodes & memory' },
-    { id: 'rag', label: '🔍 RAG Pipeline', desc: 'VectorStore, embeddings, & retriever' },
-    { id: 'multi-agent', label: '🤖 Multi-Agent Supervisor', desc: 'Hierarchical supervisor routing' },
-    { id: 'memory-chain', label: '🧠 Session Memory', desc: 'RunnableWithMessageHistory' },
-    { id: 'tool-agent', label: '🛠️ Tool-Calling Agent', desc: 'ReAct agent with custom tools' },
+  const tabs: { id: LangChainTab; label: string; icon: React.ReactNode }[] = [
+    { id: 'lcel-chain', label: 'LCEL Chain', icon: <Link2 className="w-3.5 h-3.5" /> },
+    { id: 'state-machine', label: 'LangGraph State Machine', icon: <GitBranch className="w-3.5 h-3.5" /> },
+    { id: 'rag-pipeline', label: 'Hybrid RAG Pipeline', icon: <Database className="w-3.5 h-3.5" /> },
+    { id: 'tool-agent', label: 'LangGraph Tool Agent', icon: <Wrench className="w-3.5 h-3.5" /> },
+    { id: 'memory-chat', label: 'Memory Chat', icon: <MessageSquare className="w-3.5 h-3.5" /> },
   ];
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
-      {/* Studio Header */}
-      <div className="mb-8">
-        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-orange-50 border border-orange-200 text-xs font-bold text-orange-700 mb-3 shadow-2xs">
-          <Code2 className="w-3.5 h-3.5 text-orange-500" />
-          <span>🦜 LangChain & LangGraph Studio</span>
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+      {/* Clean Header */}
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-5">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wider text-orange-600 dark:text-orange-400">
+            LangChain & LangGraph v1+ Code Architect
+          </p>
+          <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight mt-1">
+            LangChain & LangGraph Studio
+          </h1>
+          <p className="text-sm text-slate-600 dark:text-slate-400 mt-1 max-w-2xl">
+            Generate production Python and TypeScript pipelines with Pydantic/Zod structured outputs, LangGraph checkpointers, unit tests, and live AI refactoring.
+          </p>
         </div>
-        <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-          Production AI Agent & Pipeline{' '}
-          <span className="bg-gradient-to-r from-orange-600 via-red-500 to-rose-600 bg-clip-text text-transparent">
-            Code Generator
-          </span>
-        </h2>
-        <p className="text-xs sm:text-sm text-slate-600 mt-1 max-w-2xl">
-          Generate clean, typed, and runnable Python LangChain and LangGraph code for any agentic pipeline.
-        </p>
+
+        {/* Language & Model Controls */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 p-0.5">
+            {(['python', 'typescript'] as RuntimeLang[]).map((lang) => (
+              <button
+                key={lang}
+                type="button"
+                onClick={() => setRuntimeLang(lang)}
+                className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+                  runtimeLang === lang
+                    ? 'bg-slate-900 dark:bg-orange-600 text-white'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                {lang === 'python' ? 'Python 3.12' : 'TypeScript ESM'}
+              </button>
+            ))}
+          </div>
+
+          <select
+            value={selectedModelId}
+            onChange={(e) => setSelectedModelId(e.target.value)}
+            className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:border-orange-500"
+          >
+            {MODELS.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
-      {/* Generator Navigation Tabs */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 mb-6">
-        {tabOptions.map((tab) => {
-          const isActive = activeType === tab.id;
-          return (
-            <button
-              key={tab.id}
-              onClick={() => setActiveType(tab.id as LCType)}
-              className={`p-3 rounded-2xl border text-left transition-all ${
-                isActive
-                  ? 'bg-gradient-to-r from-orange-500 to-red-500 border-orange-500 text-white shadow-md shadow-orange-500/20'
-                  : 'bg-white border-slate-200/90 text-slate-700 hover:border-orange-300 hover:bg-orange-50/40'
-              }`}
-            >
-              <div className="text-xs font-bold truncate">{tab.label}</div>
-              <div className={`text-[10.5px] mt-0.5 truncate ${isActive ? 'text-white/90' : 'text-slate-500'}`}>
-                {tab.desc}
-              </div>
-            </button>
-          );
-        })}
+      {/* Mode Tabs */}
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+        {tabs.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setActiveTab(tab.id)}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 border ${
+              activeTab === tab.id
+                ? 'bg-orange-600 text-white border-orange-600'
+                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-orange-400'
+            }`}
+          >
+            {tab.icon}
+            <span>{tab.label}</span>
+          </button>
+        ))}
       </div>
 
-      {/* Main Two-Column Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left Column: Form Configuration */}
-        <div className="lg:col-span-5 space-y-4">
-          <div className="p-6 rounded-2xl bg-white border border-slate-200/90 shadow-sm space-y-4">
-            <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
-              <span className="w-6 h-6 rounded-lg bg-orange-100 text-orange-600 flex items-center justify-center text-xs font-black">
-                1
-              </span>
-              <span>Configure Pipeline Parameters</span>
-            </h3>
+      {/* Main Split Workspace */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Left Config Panel */}
+        <div className="lg:col-span-4 space-y-4">
+          <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-orange-500" />
+              <span>Architecture Parameters</span>
+            </h2>
 
-            {activeType === 'prompt-template' && (
-              <div className="space-y-3.5">
+            {activeTab === 'lcel-chain' && (
+              <div className="space-y-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Task Description</label>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    System Instruction
+                  </label>
                   <textarea
-                    value={ptTask}
-                    onChange={(e) => setPtTask(e.target.value)}
                     rows={3}
-                    className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-900 focus:outline-none focus:border-orange-500 focus:bg-white transition-all"
+                    value={lcelSystem}
+                    onChange={(e) => setLcelSystem(e.target.value)}
+                    className="w-full p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-orange-500"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Input Variables (comma separated)</label>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    User Prompt Template
+                  </label>
                   <input
                     type="text"
-                    value={ptVars}
-                    onChange={(e) => setPtVars(e.target.value)}
-                    className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-900 focus:outline-none focus:border-orange-500 focus:bg-white transition-all"
+                    value={lcelUser}
+                    onChange={(e) => setLcelUser(e.target.value)}
+                    className="w-full p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-orange-500"
                   />
                 </div>
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">Model Target</label>
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                      Output Contract
+                    </label>
                     <select
-                      value={ptModel}
-                      onChange={(e) => setPtModel(e.target.value)}
-                      className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-900 focus:outline-none focus:border-orange-500"
+                      value={lcelParser}
+                      onChange={(e) => setLcelParser(e.target.value as any)}
+                      className="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100"
                     >
-                      <option value="gemini-3.7-flash">Gemini 3.7 Flash</option>
-                      <option value="gemini-3.1-pro-preview">Gemini 3.1 Pro</option>
-                      <option value="claude-3-7-sonnet">Claude 3.7 Sonnet</option>
+                      <option value="pydantic">Pydantic / Zod Schema</option>
+                      <option value="json">JSON Parser</option>
+                      <option value="str">String Stream</option>
                     </select>
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">Output Parser</label>
-                    <select
-                      value={ptParser}
-                      onChange={(e) => setPtParser(e.target.value)}
-                      className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-900 focus:outline-none focus:border-orange-500"
-                    >
-                      <option value="JsonOutputParser">JsonOutputParser</option>
-                      <option value="StrOutputParser">StrOutputParser</option>
-                      <option value="CommaSeparatedListOutputParser">ListOutputParser</option>
-                    </select>
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                      Retry Attempts
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={6}
+                      value={lcelRetries}
+                      onChange={(e) => setLcelRetries(Number(e.target.value) || 3)}
+                      className="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs tabular-nums text-slate-900 dark:text-slate-100"
+                    />
                   </div>
                 </div>
+                <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer pt-1">
+                  <input
+                    type="checkbox"
+                    checked={lcelStreaming}
+                    onChange={(e) => setLcelStreaming(e.target.checked)}
+                    className="rounded border-slate-300 text-orange-600 focus:ring-orange-500"
+                  />
+                  <span>Enable token streaming (when String output is selected)</span>
+                </label>
               </div>
             )}
 
-            {activeType === 'state-machine' && (
-              <div className="space-y-3.5">
+            {activeTab === 'state-machine' && (
+              <div className="space-y-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">State Machine Goal</label>
-                  <input
-                    type="text"
-                    value={smGoal}
-                    onChange={(e) => setSmGoal(e.target.value)}
-                    className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-900 focus:outline-none focus:border-orange-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Node Names (comma separated)</label>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Graph Nodes (comma-separated)
+                  </label>
                   <input
                     type="text"
                     value={smNodes}
                     onChange={(e) => setSmNodes(e.target.value)}
-                    className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-900 focus:outline-none focus:border-orange-500"
+                    className="w-full p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs font-mono text-slate-900 dark:text-slate-100"
                   />
                 </div>
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">Routing Mode</label>
-                    <select
-                      value={smRouting}
-                      onChange={(e) => setSmRouting(e.target.value)}
-                      className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-900 focus:outline-none focus:border-orange-500"
-                    >
-                      <option value="conditional">Conditional Router</option>
-                      <option value="linear">Linear Sequential</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">Checkpointing</label>
-                    <select
-                      value={smMemory}
-                      onChange={(e) => setSmMemory(e.target.value)}
-                      className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-900 focus:outline-none focus:border-orange-500"
-                    >
-                      <option value="MemorySaver">MemorySaver (In-Memory)</option>
-                      <option value="SQLiteSaver">SQLiteSaver (Persistent)</option>
-                    </select>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {activeType === 'rag' && (
-              <div className="space-y-3.5">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Knowledge Domain</label>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Conditional Edge Policy
+                  </label>
                   <input
                     type="text"
-                    value={ragDomain}
-                    onChange={(e) => setRagDomain(e.target.value)}
-                    className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-900 focus:outline-none focus:border-orange-500"
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">Doc Source</label>
-                    <select
-                      value={ragSource}
-                      onChange={(e) => setRagSource(e.target.value)}
-                      className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-900 focus:outline-none focus:border-orange-500"
-                    >
-                      <option value="PDF">PDF Documents</option>
-                      <option value="Web">Web Pages</option>
-                      <option value="CSV">CSV / Tabular Data</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">Vector Store</label>
-                    <select
-                      value={ragVector}
-                      onChange={(e) => setRagVector(e.target.value)}
-                      className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-900 focus:outline-none focus:border-orange-500"
-                    >
-                      <option value="Chroma">Chroma DB (Local)</option>
-                      <option value="FAISS">FAISS (In-Memory)</option>
-                      <option value="Pinecone">Pinecone Cloud</option>
-                    </select>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {activeType === 'multi-agent' && (
-              <div className="space-y-3.5">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">System Mission / Goal</label>
-                  <input
-                    type="text"
-                    value={maGoal}
-                    onChange={(e) => setMaGoal(e.target.value)}
-                    className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-900 focus:outline-none focus:border-orange-500"
+                    value={smRouting}
+                    onChange={(e) => setSmRouting(e.target.value)}
+                    className="w-full p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs font-mono text-slate-900 dark:text-slate-100"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Worker Agents (name: role per line)</label>
-                  <textarea
-                    value={maAgents}
-                    onChange={(e) => setMaAgents(e.target.value)}
-                    rows={4}
-                    className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-mono text-slate-900 focus:outline-none focus:border-orange-500"
-                  />
-                </div>
-              </div>
-            )}
-
-            {activeType === 'memory-chain' && (
-              <div className="space-y-3.5">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Agent Persona</label>
-                  <input
-                    type="text"
-                    value={mcPersona}
-                    onChange={(e) => setMcPersona(e.target.value)}
-                    className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-900 focus:outline-none focus:border-orange-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Memory Backend</label>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Checkpointer Persistence
+                  </label>
                   <select
-                    value={mcBackend}
-                    onChange={(e) => setMcBackend(e.target.value)}
-                    className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-900 focus:outline-none focus:border-orange-500"
+                    value={smPersistence}
+                    onChange={(e) => setSmPersistence(e.target.value as any)}
+                    className="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100"
                   >
-                    <option value="In-Memory (default)">In-Memory Session Store</option>
-                    <option value="Redis">Redis Message History</option>
-                    <option value="SQLite">SQLite Database</option>
+                    <option value="sqlite">SQLite Checkpointer (Durable)</option>
+                    <option value="memory">In-Memory Checkpointer (Fast Dev)</option>
                   </select>
                 </div>
               </div>
             )}
 
-            {activeType === 'tool-agent' && (
-              <div className="space-y-3.5">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Agent Goal</label>
+            {activeTab === 'rag-pipeline' && (
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                      Document Loader
+                    </label>
+                    <select
+                      value={ragSource}
+                      onChange={(e) => setRagSource(e.target.value as any)}
+                      className="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100"
+                    >
+                      <option value="pdf">PDF (PyPDFLoader)</option>
+                      <option value="web">Web URL (WebBaseLoader)</option>
+                      <option value="markdown">Markdown / Text</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                      Vector Store
+                    </label>
+                    <select
+                      value={ragVectorstore}
+                      onChange={(e) => setRagVectorstore(e.target.value as any)}
+                      className="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100"
+                    >
+                      <option value="qdrant">Qdrant (Production)</option>
+                      <option value="chroma">Chroma (Local)</option>
+                      <option value="pgvector">PostgreSQL pgvector</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                      Chunk Size
+                    </label>
+                    <input
+                      type="number"
+                      value={ragChunkSize}
+                      onChange={(e) => setRagChunkSize(e.target.value)}
+                      className="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs tabular-nums text-slate-900 dark:text-slate-100"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                      Chunk Overlap
+                    </label>
+                    <input
+                      type="number"
+                      value={ragOverlap}
+                      onChange={(e) => setRagOverlap(e.target.value)}
+                      className="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs tabular-nums text-slate-900 dark:text-slate-100"
+                    />
+                  </div>
+                </div>
+                <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
                   <input
-                    type="text"
-                    value={taGoal}
-                    onChange={(e) => setTaGoal(e.target.value)}
-                    className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-900 focus:outline-none focus:border-orange-500"
+                    type="checkbox"
+                    checked={ragRerank}
+                    onChange={(e) => setRagRerank(e.target.checked)}
+                    className="rounded border-slate-300 text-orange-600 focus:ring-orange-500"
+                  />
+                  <span>Enable MMR retrieval + lexical reranking with inline citations</span>
+                </label>
+              </div>
+            )}
+
+            {activeTab === 'tool-agent' && (
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Agent System Policy
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={taSystemPrompt}
+                    onChange={(e) => setTaSystemPrompt(e.target.value)}
+                    className="w-full p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Tools to Wire</label>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Tool Functions (comma-separated)
+                  </label>
                   <input
                     type="text"
                     value={taTools}
                     onChange={(e) => setTaTools(e.target.value)}
-                    className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-900 focus:outline-none focus:border-orange-500"
+                    className="w-full p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs font-mono text-slate-900 dark:text-slate-100"
                   />
                 </div>
+                <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={taHitl}
+                    onChange={(e) => setTaHitl(e.target.checked)}
+                    className="rounded border-slate-300 text-orange-600 focus:ring-orange-500"
+                  />
+                  <span>Human-in-the-Loop gate (interrupt_before=["tools"])</span>
+                </label>
+              </div>
+            )}
+
+            {activeTab === 'memory-chat' && (
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Memory Strategy
+                  </label>
+                  <select
+                    value={mcMemory}
+                    onChange={(e) => setMcMemory(e.target.value as any)}
+                    className="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100"
+                  >
+                    <option value="sliding-window">Token-Bounded Sliding Window</option>
+                    <option value="summary">Rolling Conversation Summary</option>
+                    <option value="vector">Long-Term Semantic Vector Memory</option>
+                  </select>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                      Persistence Store
+                    </label>
+                    <select
+                      value={mcBackend}
+                      onChange={(e) => setMcBackend(e.target.value as any)}
+                      className="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100"
+                    >
+                      <option value="sqlite">SQLite</option>
+                      <option value="redis">Redis</option>
+                      <option value="postgres">PostgreSQL</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                      Max Turns
+                    </label>
+                    <input
+                      type="number"
+                      min={2}
+                      max={50}
+                      value={mcWindowSize}
+                      onChange={(e) => setMcWindowSize(e.target.value)}
+                      className="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs tabular-nums text-slate-900 dark:text-slate-100"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Live Chain Simulator */}
+          <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+              <Terminal className="w-4 h-4 text-orange-500" />
+              <span>Pipeline Dry-Run Simulator</span>
+            </h3>
+            <textarea
+              rows={3}
+              value={simInput}
+              onChange={(e) => setSimInput(e.target.value)}
+              placeholder="Paste sample input payload..."
+              className="w-full p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-orange-500"
+            />
+            <button
+              type="button"
+              onClick={handleRunSimulator}
+              disabled={isSimulating}
+              className="w-full py-2 rounded-lg bg-slate-900 dark:bg-orange-600 hover:bg-slate-800 dark:hover:bg-orange-500 text-white text-xs font-medium inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+            >
+              {isSimulating ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>Executing Pipeline...</span>
+                </>
+              ) : (
+                <>
+                  <Play className="w-3.5 h-3.5" />
+                  <span>Simulate Execution</span>
+                </>
+              )}
+            </button>
+
+            {simOutput && (
+              <div className="rounded-lg bg-[#0d1117] border border-slate-800 p-3 space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] text-emerald-400 font-medium">
+                  <span className="inline-flex items-center gap-1">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    Simulated Output
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onCopy(simOutput, 'Simulated LangChain Output')}
+                    className="text-slate-400 hover:text-white"
+                  >
+                    Copy
+                  </button>
+                </div>
+                <pre className="text-xs font-mono text-slate-200 whitespace-pre-wrap max-h-48 overflow-y-auto">
+                  {simOutput}
+                </pre>
               </div>
             )}
           </div>
         </div>
 
-        {/* Right Column: Code Viewer */}
-        <div className="lg:col-span-7 space-y-3">
-          <div className="rounded-2xl border border-slate-800 bg-[#0c0d12] overflow-hidden shadow-xl">
-            {/* Header bar */}
-            <div className="px-4 py-3 bg-white/5 border-b border-white/10 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="w-3 h-3 rounded-full bg-red-500" />
-                <span className="w-3 h-3 rounded-full bg-amber-500" />
-                <span className="w-3 h-3 rounded-full bg-emerald-500" />
-                <span className="text-xs font-mono text-slate-400 ml-2 font-medium">{filename}</span>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={handleCopyCode}
-                  className="px-3 py-1.5 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold flex items-center gap-1.5 transition-all shadow-xs"
-                >
-                  {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>{copied ? 'Copied' : 'Copy Code'}</span>
-                </button>
-                <button
-                  onClick={handleDownload}
-                  className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center gap-1.5 transition-colors"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Download .py</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Code Body */}
-            <div className="p-4 font-mono text-xs text-orange-200/90 leading-relaxed overflow-x-auto max-h-[480px] overflow-y-auto whitespace-pre">
-              {code}
-            </div>
-
-            {/* Pip dependencies footer */}
-            <div className="p-3 bg-white/5 border-t border-white/10 flex items-center justify-between text-[11px] font-mono text-emerald-400">
-              <span className="truncate mr-2">{pip}</span>
-              <button
-                onClick={() => onCopy(pip, 'Pip dependencies')}
-                className="text-orange-400 hover:text-orange-300 font-bold text-[11px] shrink-0"
-              >
-                Copy Pip
-              </button>
-            </div>
-          </div>
+        {/* Right Code Output Workbench */}
+        <div className="lg:col-span-8">
+          <CodeOutputWorkbench
+            title={`LangChain ${tabs.find((t) => t.id === activeTab)?.label || 'Pipeline'}`}
+            framework={`LangChain / LangGraph (${runtimeLang === 'python' ? 'Python 3.12' : 'TypeScript ESM'})`}
+            files={bundle.files}
+            installCommand={bundle.installCmd}
+            onCopy={onCopy}
+            defaultConvertTarget={
+              runtimeLang === 'python' ? 'TypeScript (@langchain/langgraph ESM)' : 'Python 3.12 (LangGraph)'
+            }
+            resetKey={`${activeTab}-${runtimeLang}-${selectedModelId}`}
+          />
         </div>
       </div>
     </div>

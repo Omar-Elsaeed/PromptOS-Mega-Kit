@@ -285,7 +285,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               Prompt<span className="text-orange-600">OS</span>
             </span>
             <div className="hidden lg:flex items-center gap-1 px-2 py-0.5 rounded-full bg-orange-50 border border-orange-200/80 text-[10px] font-bold text-orange-700">
-              <span>105K Vault</span>
+              <span>150K Vault</span>
             </div>
           </button>
         </div>
@@ -307,7 +307,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               onChange={(e) => handleQueryChange(e.target.value)}
               onFocus={() => setIsSearchFocused(true)}
               onKeyDown={handleSearchKeyDown}
-              placeholder="Search 105K prompts... (Ctrl+K)"
+              placeholder="Search 150K prompts... (Ctrl+K)"
               className="w-full py-1.5 pl-2 pr-7 bg-transparent text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none font-medium"
             />
 
@@ -420,7 +420,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       <span>Show all filtered prompts in Library</span>
                       <ArrowRight className="w-3.5 h-3.5" />
                     </button>
-                    <span className="text-[10px] text-slate-400">105,000 Prompts Indexed</span>
+                    <span className="text-[10px] text-slate-400">150,000 Prompts Indexed</span>
                   </div>
                 </>
               ) : (
@@ -463,7 +463,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           {/* Active Status Indicator */}
           <div className="hidden xl:flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-orange-50/60 border border-orange-200/60 text-[10px] text-orange-700 font-bold uppercase tracking-wider">
             <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse"></span>
-            <span>210 Niches</span>
+            <span>300 Niches</span>
           </div>
 
           {/* Favorites Button */}

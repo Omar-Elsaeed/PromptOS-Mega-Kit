@@ -146,13 +146,13 @@ const PRESET_DECKS: CarouselDeck[] = [
         theme: 'dark',
         bRollPose: 'thoughtful',
         pillLabel: 'PROMPTOS MEGAKIT',
-        heroTitle: 'Want 105,000 Verified Prompts',
-        heroHighlight: 'Across 210 Niche Markets?',
-        bodyText: 'I spent 18 months packaging the entire PromptOS MegaKit with 4 production frameworks, n8n automations, Bedrock agent blueprints, and 2,788 expert personas.',
+        heroTitle: 'Want 150,000 Verified Prompts',
+        heroHighlight: 'Across 300 Niche Markets?',
+        bodyText: 'I spent 18 months packaging the entire PromptOS MegaKit with 4 production frameworks, 20 structured sections, n8n automations, Bedrock agent blueprints, and 2,400+ niche specialist roles.',
         cardItems: [
           {
             title: '🎁 Available on Gumroad & AppSumo ($47 Lifetime)',
-            desc: 'Includes 105,000 Prompts + Ruben Hassid 11-block Fable 5 + Python Agent Code Generators + Free Updates.',
+            desc: 'Includes 150,000 Prompts + Ruben Hassid 11-block Fable 5 + Python Agent Code Generators + Free Updates.',
             isHighlighted: true
           }
         ]
@@ -161,8 +161,8 @@ const PRESET_DECKS: CarouselDeck[] = [
   },
   {
     id: 'deck-2-megakit',
-    title: 'Inside the 105,000 Enterprise AI Prompt Vault',
-    subtitle: 'Showcase of 210 niches, 4 frameworks, and agency monetization blueprint',
+    title: 'Inside the 150,000 Enterprise AI Prompt Vault',
+    subtitle: 'Showcase of 300 niches, 20 sections, 2,400+ roles, 4 frameworks, and agency monetization blueprint',
     category: 'Product Launch',
     totalSlides: 5,
     slides: [
@@ -171,11 +171,11 @@ const PRESET_DECKS: CarouselDeck[] = [
         slideType: 'cover',
         theme: 'dark',
         bRollPose: 'confident',
-        pillLabel: 'VAULT OVERVIEW · 210 NICHES',
-        heroTitle: 'I Indexed 105,000 AI Prompts.',
+        pillLabel: 'VAULT OVERVIEW · 300 NICHES',
+        heroTitle: 'I Indexed 150,000 AI Prompts.',
         heroHighlight: 'Here Is Everything Inside the Vault.',
-        bodyText: 'From Sovereign Wealth & Autonomous Drone Routing to E-Commerce & Healthcare AI. Here is why the PromptOS MegaKit is built differently than any generic list on the internet.',
-        quote: '105,000 verified prompts. 210 niches. 4 production frameworks. Zero fluff.'
+        bodyText: 'From Sovereign Wealth & Autonomous Drone Routing to Fintech, HealthTech, Cybersecurity, and AI Image Direction. Here is why the PromptOS MegaKit is built differently than any generic list on the internet.',
+        quote: '150,000 verified prompts. 300 niches. 20 structured sections. 2,400+ roles. Zero duplicates.'
       },
       {
         id: 2,
@@ -237,7 +237,7 @@ const PRESET_DECKS: CarouselDeck[] = [
         steps: [
           {
             num: 1,
-            title: 'Slice the 105,000 Vault',
+            title: 'Slice the 150,000 Vault',
             desc: 'Curate 500 prompts for a specific vertical (e.g. Real Estate Wholesalers or Dental Clinics).'
           },
           {
@@ -987,7 +987,7 @@ ${currentSlide.quote ? `- [QUOTE]: "${currentSlide.quote}"\n` : ''}${
               <span className="font-black text-orange-600">$47 USD</span>
             </div>
             <p className="text-slate-700 leading-relaxed text-[11px]">
-              Every carousel CTA points directly to the $47 PromptOS MegaKit on Gumroad / AppSumo with 105,000 verified prompts and 4 frameworks.
+              Every carousel CTA points directly to the $47 PromptOS MegaKit on Gumroad / AppSumo with 150,000 verified prompts across 300 niches, 20 sections, and 4 frameworks.
             </p>
           </div>
 

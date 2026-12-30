@@ -1,4 +1,9 @@
 import { NicheMeta } from '../types';
+import {
+  NEW_50_NICHES,
+  EXPANDED_NICHE_PROFILES,
+  buildRichFallbackMeta,
+} from './nicheCatalog300';
 
 export const NICHES_LIST: string[] = [
   "Marketing", "Sales", "Copywriting", "SEO", "Content Strategy", "Social Media", "Email Marketing",
@@ -49,7 +54,54 @@ export const NICHES_LIST: string[] = [
   "Generative Video & Synthetic Media",
   "Fractional AI CGO & RevOps",
   "Longevity & Precision Medicine",
-  "Circular Economy & Carbon Accounting"
+  "Circular Economy & Carbon Accounting",
+  // ==========================================
+  // 40 NEW HIGH-DEMAND & UNDERSERVED NICHES (211–250) -> 250 × 600 = 150,000 PROMPTS
+  // ==========================================
+  "AI Image Generation",
+  "Portrait Art & Photorealism",
+  "AI/ML Tooling & LLMOps",
+  "Creator-Economy Tooling",
+  "Green Tech & Climate Engineering",
+  "API Platform Engineering",
+  "Database Systems & Performance",
+  "DevSecOps & Cloud Security",
+  "Legacy Modernization & Mainframe",
+  "Developer Experience (DevEx)",
+  "Design Systems & UI Engineering",
+  "Game Engine & Shader Dev",
+  "Esports Analytics & Monetization",
+  "Embedded Firmware & RTOS",
+  "Smart Home & Industrial IoT",
+  "RegTech & AML Compliance",
+  "Open Banking & Payment Rails",
+  "Digital Therapeutics (DTx)",
+  "Clinical AI & Diagnostics",
+  "Adaptive Learning & LMS",
+  "Creator Monetization & Memberships",
+  "Podcast & Newsletter Tech",
+  "Digital Art & Concept Pipelines",
+  "3D Procedural & VFX Prompting",
+  "Real Estate Valuations & MLS",
+  "Smart Building PropTech",
+  "Contract Lifecycle Automation",
+  "E-Discovery & Legal AI",
+  "Carbon Capture & Grid Tech",
+  "EV Charging & Battery Tech",
+  "Headless Commerce & Shopify Plus",
+  "Marketplace Liquidity & Trust",
+  "Synthetic Data & AI Evals",
+  "Vector Databases & Search",
+  "Inference Optimization & vLLM",
+  "Observability & Site Reliability",
+  "Kubernetes & Service Mesh",
+  "Web3 Community & DAO Ops",
+  "Zero-Knowledge & Cryptography",
+  "Mobile Performance & Cross-Platform",
+  // ==========================================
+  // 50 NEW HIGH-DEMAND NICHES (251–300) -> 300 × 500 = 150,000 PROMPTS
+  // ==========================================
+  ...NEW_50_NICHES
 ];
 
 export const NICHE_DETAILS: Record<string, { emoji: string; color: string; roles: string[]; topics: string[] }> = {
@@ -346,45 +398,147 @@ export const NICHE_DETAILS: Record<string, { emoji: string; color: string; roles
     color: "#0d9488",
     roles: ["CHRO", "Talent Acquisition Director", "People Operations Lead", "Employee Experience Manager", "Total Rewards Lead"],
     topics: ["Structured Interview Scorecard", "90-Day Onboarding Program", "Performance Management & 360", "Compensation & Equity Benchmarking", "Talent Pipeline Strategy"]
+  },
+  // ==========================================
+  // UNDERSERVED & 150K EXPANSION NICHE PROFILES
+  // ==========================================
+  "AI Image Generation": {
+    emoji: "🎨",
+    color: "#ec4899",
+    roles: ["AI Image Prompt Director", "Commercial Brand Art Strategist", "Generative Concept Artist", "Brand Identity & Motion Systems Lead"],
+    topics: ["Flux & Midjourney Prompt Architecture", "Commercial Product Hero Imagery", "ControlNet Pose & Composition", "Brand Style LoRA Consistency", "Negative Prompt Artifact Removal", "Architectural Daylight Visualization"]
+  },
+  "Portrait Art & Photorealism": {
+    emoji: "📸",
+    color: "#f43f5e",
+    roles: ["Portrait Art Director", "Fine-Art & Editorial Illustrator", "AI Image Prompt Director", "Synthetic Media Compliance Auditor"],
+    topics: ["85mm Editorial Studio Lighting", "Natural Skin Texture & Catchlights", "Cinematic Environmental Portraits", "Consistent Character Headshots", "Chiaroscuro Monochrome Portraiture", "Film Stock Color Emulation"]
+  },
+  "AI/ML Tooling & LLMOps": {
+    emoji: "🧠",
+    color: "#8b5cf6",
+    roles: ["AI/ML Tooling Architect", "LLM Evaluation & Safety Engineer", "Inference Optimization Engineer", "RAG & Knowledge Pipeline Architect", "AI Code Assistant Architect"],
+    topics: ["Multi-Model Inference Gateway", "Prompt Registry & Eval CI Gates", "Permission-Aware RAG Pipelines", "MCP Tool Contracts & Sandboxes", "Token FinOps & Latency Budgets", "Agent Trajectory Observability"]
+  },
+  "Creator-Economy Tooling": {
+    emoji: "🎙️",
+    color: "#f97316",
+    roles: ["Creator-Economy Product Architect", "Creator Monetization Strategist", "Podcast & Newsletter Tech Engineer", "Social Commerce & Live-Shopping Lead"],
+    topics: ["Membership Paywall & Value Ladders", "Digital Storefront Split Payouts", "Newsletter Attribution & Referrals", "Creator Affiliate Engine", "Sponsorship Rate-Card Automation", "Multi-Channel Content Repurposing"]
+  },
+  "Green Tech & Climate Engineering": {
+    emoji: "🌿",
+    color: "#10b981",
+    roles: ["Green Tech Systems Architect", "Carbon Accounting & ESG Data Lead", "EV Charging & Battery Tech Engineer", "Grid & Energy Storage Software Lead", "Climate FinTech & Carbon Market Lead"],
+    topics: ["Carbon-Aware Compute Scheduling", "Scope 1-3 Emissions Data Pipelines", "OCPP EV Charger Fleet Control", "Virtual Power Plant Telemetry", "Digital Product Passport Traceability", "MRV Carbon Credit Verification"]
+  },
+  "HealthTech": {
+    emoji: "🩺",
+    color: "#ef4444",
+    roles: ["Health-Tech Product Manager", "HL7/FHIR Interoperability Architect", "Clinical AI & Diagnostics Engineer", "HIPAA Cloud Security Architect", "Digital Therapeutics (DTx) Lead"],
+    topics: ["FHIR R4 EHR Interoperability", "HIPAA Cloud Landing Zone", "Clinical AI Safety Evaluations", "Patient Adherence DTx Loops", "Prior-Auth Automation APIs", "Wearable Biometric Ingestion"]
+  },
+  "EdTech": {
+    emoji: "📚",
+    color: "#eab308",
+    roles: ["EdTech Product & Curriculum Architect", "LMS & Assessment Platform Engineer", "Conversational UX & Voice Designer"],
+    topics: ["Adaptive Competency Graphs", "LTI 1.3 & xAPI Telemetry", "AI-Assisted Rubric Grading", "FERPA & COPPA Privacy Architecture", "Cohort Completion Funnels", "Exam-Day Concurrency Scaling"]
+  },
+  "Gaming": {
+    emoji: "🎮",
+    color: "#a855f7",
+    roles: ["Game Engine & Shader Engineer", "Game Economy & LiveOps Designer", "Multiplayer Backend Architect", "Esports Analytics & Platform Lead"],
+    topics: ["Rollback Netcode & Determinism", "Matchmaking & Agones Game Fleets", "Virtual Economy Sink-Faucet Balance", "Server-Authoritative Anti-Cheat", "LiveOps Battle-Pass Retention", "GPU Shader Frame-Budget Profiling"]
+  },
+  "IoT": {
+    emoji: "📡",
+    color: "#0ea5e9",
+    roles: ["IoT Edge & Fleet Architect", "IoT Security & Attestation Architect", "Embedded Firmware Engineer", "Industrial IoT & Predictive Maintenance Lead"],
+    topics: ["MQTT Million-Device Shadow Sync", "Mutual TLS Device Attestation", "Signed Staged OTA Firmware Updates", "Time-Series Sensor Ingestion", "EU Cyber Resilience Act Readiness", "Predictive Maintenance Anomaly Edge"]
+  },
+  "PropTech": {
+    emoji: "🏢",
+    color: "#0284c7",
+    roles: ["PropTech Valuations & MLS Architect", "Smart Building PropTech Engineer", "Marketplace Liquidity & Trust Lead"],
+    topics: ["PostGIS Geospatial MLS Search", "Automated Valuation Model Pipelines", "BACnet/MQTT Smart Building BMS", "Fair-Housing Algorithmic Audits", "HVAC Energy Optimization Twins", "Escrow & Lease Lifecycle APIs"]
+  },
+  "LegalTech": {
+    emoji: "⚖️",
+    color: "#475569",
+    roles: ["Legal Tech Consultant", "Contract Lifecycle (CLM) Architect", "E-Discovery & Legal AI Engineer", "IP & Open-Source Compliance Counsel"],
+    topics: ["Automated MSA/DPA Playbook Redlining", "WORM Legal-Hold E-Discovery", "Privilege-Preserving Semantic Search", "Clause Extraction & Obligation Tracking", "EU AI Act & GDPR Governance", "OSS License Hygiene CI Gates"]
+  },
+  "API Platform Engineering": {
+    emoji: "🔌",
+    color: "#0891b2",
+    roles: ["API Platform Architect", "Principal Backend Engineer", "GraphQL Federation Architect", "Developer Advocate & Ecosystem Lead"],
+    topics: ["OpenAPI 3.1 Contract-First Specs", "RFC 9457 Error Taxonomies", "Webhook Signing & Replay Delivery", "GraphQL Federated Subgraphs", "OAuth 2.1 Fine-Grained Scopes", "Zero-Break API Versioning"]
+  },
+  "Database Systems & Performance": {
+    emoji: "🗄️",
+    color: "#7c3aed",
+    roles: ["Database Performance Engineer", "Data Platform Engineer", "Search & Vector Systems Engineer", "Core Banking Ledger Engineer"],
+    topics: ["Composite & Covering Index Plans", "Zero-Downtime Expand-Contract DDL", "Multi-Tenant Row-Level Security", "Time-Series Partitioning & Archival", "PgBouncer Pool & Vacuum Tuning", "HNSW Vector Index Optimization"]
+  },
+  "DevSecOps & Cloud Security": {
+    emoji: "🔐",
+    color: "#dc2626",
+    roles: ["DevSecOps Cloud Architect", "Application Security (AppSec) Lead", "Supply Chain Security Engineer", "Identity & IAM Architect"],
+    topics: ["SLSA Level 3 Artifact Provenance", "OPA Policy-as-Code Guardrails", "Kubernetes Pod Security & mTLS", "OIDC Zero-Secret CI/CD Deploys", "OWASP API & LLM Threat Models", "Continuous SOC 2 Evidence Pipelines"]
+  },
+  "Legacy Modernization & Mainframe": {
+    emoji: "🌉",
+    color: "#b45309",
+    roles: ["Legacy Modernization Architect", "Principal Backend Engineer", "Database Performance Engineer", "Staff Frontend Architect"],
+    topics: ["Strangler-Fig Gateway Extraction", "Dual-Write & Shadow-Read Parity", "Stored-Procedure Decomposition", "Monolith Bounded-Context Splitting", "COBOL/SOAP to REST Modernization", "Incremental TypeScript Migration"]
+  },
+  "Web3 Community & DAO Ops": {
+    emoji: "🌐",
+    color: "#6366f1",
+    roles: ["Web3 Community Manager", "DAO & Protocol Operations Architect", "Smart Contract Security Auditor", "DeFi Protocol & Tokenomics Architect"],
+    topics: ["Token-Gated Ambassador Loops", "DAO Governance & Quorum Safeguards", "Sybil & Phishing Channel Defense", "Contributor Bounty & Treasury Ops", "Foundry Invariant Security Audits", "Community Quest Retention Systems"]
   }
 };
 
 export function getNicheMeta(nicheName: string): NicheMeta {
+  const expanded = EXPANDED_NICHE_PROFILES[nicheName];
+  if (expanded) {
+    return {
+      name: nicheName,
+      emoji: expanded.emoji,
+      color: expanded.color,
+      roles: expanded.roles,
+      topics: expanded.topics,
+    };
+  }
+
   const detail = NICHE_DETAILS[nicheName];
+  const richFallback = buildRichFallbackMeta(nicheName);
+
   if (detail) {
+    // Guarantee every niche has at least 8 unique specialist roles and 8 unique domain topics
+    const mergedRoles = [...detail.roles];
+    for (const r of richFallback.roles) {
+      if (mergedRoles.length >= 8) break;
+      if (!mergedRoles.some((x) => x.toLowerCase() === r.toLowerCase())) {
+        mergedRoles.push(r);
+      }
+    }
+    const mergedTopics = [...detail.topics];
+    for (const t of richFallback.topics) {
+      if (mergedTopics.length >= 8) break;
+      if (!mergedTopics.some((x) => x.toLowerCase() === t.toLowerCase())) {
+        mergedTopics.push(t);
+      }
+    }
     return {
       name: nicheName,
       emoji: detail.emoji,
       color: detail.color,
-      roles: detail.roles,
-      topics: detail.topics
+      roles: mergedRoles,
+      topics: mergedTopics,
     };
   }
 
-  // Fallback metadata generator
-  const emojis = ["🎯", "⚡", "🔍", "📊", "🚀", "💡", "🏆", "🎭", "🔗", "✨", "📐", "🛠️", "💼", "📋", "🌐", "💎", "🌟", "🛡️"];
-  const colors = ["#3b82f6", "#10b981", "#8b5cf6", "#f59e0b", "#06b6d4", "#ec4899", "#ef4444", "#14b8a6", "#6366f1"];
-  const charCode = nicheName.charCodeAt(0) + nicheName.charCodeAt(nicheName.length - 1);
-  const emoji = emojis[charCode % emojis.length];
-  const color = colors[charCode % colors.length];
-
-  return {
-    name: nicheName,
-    emoji,
-    color,
-    roles: [
-      `Senior ${nicheName} Specialist`,
-      `Head of ${nicheName}`,
-      `${nicheName} Strategist`,
-      `Principal ${nicheName} Consultant`,
-      `${nicheName} Operations Director`
-    ],
-    topics: [
-      `${nicheName} Strategic Architecture`,
-      `${nicheName} Execution Blueprint`,
-      `${nicheName} Growth Plan`,
-      `${nicheName} Performance Optimization`,
-      `${nicheName} Best Practice Framework`
-    ]
-  };
+  return richFallback;
 }

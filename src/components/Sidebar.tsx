@@ -78,9 +78,9 @@ const ALL_NAV_CATEGORIES: NavCategory[] = [
       {
         id: 'library',
         label: 'Prompts Vault',
-        description: '105,000 verified prompts',
+        description: '150,000 verified prompts',
         icon: BookOpen,
-        badge: '105K',
+        badge: '150K',
         badgeColor: 'bg-orange-50 text-orange-700 border-orange-200 dark:bg-orange-950/60 dark:text-orange-300 dark:border-orange-800'
       },
       {
@@ -149,6 +149,15 @@ const ALL_NAV_CATEGORIES: NavCategory[] = [
     icon: Scale,
     items: [
       {
+        id: 'eval-lab',
+        label: 'LLM Evaluation Lab',
+        description: '7-module audit, fact-check & rubric lab',
+        icon: FlaskConical,
+        badge: 'LAB',
+        badgeColor: 'bg-orange-50 text-orange-700 border-orange-200 dark:bg-orange-950/60 dark:text-orange-300 dark:border-orange-800',
+        isHot: true
+      },
+      {
         id: 'compare',
         label: 'Model Arena',
         description: 'Side-by-side LLM benchmark',
@@ -207,6 +216,15 @@ const ALL_NAV_CATEGORIES: NavCategory[] = [
         icon: ShoppingBag
       },
       {
+        id: 'growth',
+        label: '3-Path Growth Engine',
+        description: 'AI Customizer, Weekly Drops & 6+ Channels',
+        icon: TrendingUp,
+        badge: '$50K',
+        badgeColor: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800',
+        isHot: true
+      },
+      {
         id: 'blueprint',
         label: 'Strategic Blueprint',
         description: 'Executive AI adoption roadmap',
@@ -252,9 +270,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [pinnedTabs, setPinnedTabs] = useState<string[]>(() => {
     try {
       const saved = localStorage.getItem('promptos_pinned_tabs_v2');
-      return saved ? JSON.parse(saved) : ['library', 'builder', 'bedrock', 'compare'];
+      return saved ? JSON.parse(saved) : ['library', 'growth', 'builder', 'bedrock', 'compare'];
     } catch {
-      return ['library', 'builder', 'bedrock', 'compare'];
+      return ['library', 'growth', 'builder', 'bedrock', 'compare'];
     }
   });
 
@@ -669,7 +687,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <div className="grid grid-cols-2 gap-1.5 text-[10px] text-slate-500 dark:text-slate-400">
                 <div className="p-1.5 rounded-lg bg-white/80 dark:bg-slate-800 border border-slate-200/50 dark:border-slate-700/50">
                   <div className="text-[9px] font-medium text-slate-400">Vault Prompts</div>
-                  <div className="font-black text-slate-900 dark:text-white">105,000</div>
+                  <div className="font-black text-slate-900 dark:text-white">150,000</div>
                 </div>
                 <div className="p-1.5 rounded-lg bg-white/80 dark:bg-slate-800 border border-slate-200/50 dark:border-slate-700/50">
                   <div className="text-[9px] font-medium text-slate-400">Avg Latency</div>

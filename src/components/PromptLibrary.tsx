@@ -37,8 +37,17 @@ import { NICHES_LIST, getNicheMeta } from '../data/niches';
 import { VIBE_AGENTS_CONFIG } from '../data/templates';
 import { BatchExportModal } from './BatchExportModal';
 import { EnterpriseAppendixModal } from './EnterpriseAppendixModal';
+import { MasterIndexModal } from './MasterIndexModal';
 import { ComplexityBadge, getComplexityMeta } from './ComplexityBadge';
 import { PromptToSkillPayload } from './ClaudeSkillStudio';
+import { CURATED_150K_FLAGSHIP_PROMPTS } from '../data/curatedNewPrompts150k';
+import { NEW_50_NICHES } from '../data/nicheCatalog300';
+import {
+  TOTAL_PROMPTS_150K,
+  PROMPTS_PER_NICHE,
+  PROMPT_SECTIONS,
+  UNDERSERVED_NICHES_14,
+} from '../data/libraryExpansion150k';
 import {
   EXPANSION_NICHES,
   ALL_EXPANSION_CARDS,
@@ -73,7 +82,7 @@ interface PromptLibraryProps {
 }
 
 const ITEMS_PER_PAGE = 30;
-const TOTAL_VIRTUAL_PROMPTS = 105000;
+const TOTAL_VIRTUAL_PROMPTS = TOTAL_PROMPTS_150K;
 
 export const PromptLibrary: React.FC<PromptLibraryProps> = ({
   onCopy,
@@ -112,6 +121,9 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
   };
 
   const [selectedDifficulty, setSelectedDifficulty] = useState<string>('all');
+  const [selectedSection, setSelectedSection] = useState<string>('all');
+  const [selectedRole, setSelectedRole] = useState<string>('all');
+  const [jumpPageInput, setJumpPageInput] = useState<string>('');
   const [selectedFramework, setSelectedFramework] = useState<string>('all');
   const [selectedVibeAgent, setSelectedVibeAgent] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'downloads' | 'price-asc' | 'price-desc' | 'default'>('default');
@@ -135,15 +147,15 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
     >
   >({});
   const [isAppendixModalOpen, setIsAppendixModalOpen] = useState(false);
+  const [isMasterIndexOpen, setIsMasterIndexOpen] = useState(false);
   const [deepModuleTab, setDeepModuleTab] = useState<Record<string, 'plan' | 'mistakes' | 'pricing' | 'pillars'>>({});
   const [expandedPillarIdx, setExpandedPillarIdx] = useState<Record<string, number | null>>({});
 
-  // Reset page when search changes externally
+  // Reset page & role filter when search or niche changes externally
   useEffect(() => {
-    if (externalSearchQuery !== undefined) {
-      setCurrentPage(1);
-    }
-  }, [externalSearchQuery]);
+    setCurrentPage(1);
+    setSelectedRole('all');
+  }, [externalSearchQuery, externalSelectedNiche]);
 
   // Convert the 48 expansion cards into rich PromptItem objects
   const expansionPromptItems = useMemo<PromptItem[]>(() => {
@@ -267,8 +279,39 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
       return pool;
     }
 
-    // When viewing 'all', prepend the expansion prompts first so they are immediately accessible
-    if (selectedNiche === 'all') {
+    // Prepend hand-crafted 150K flagship prompts (authentic AI Image Gen, Portrait Art, Fintech, HealthTech, Cybersecurity, LegalTech, etc.)
+    const matchingFlagships = CURATED_150K_FLAGSHIP_PROMPTS.filter((p) => {
+      if (selectedNiche === 'underserved') {
+        if (!UNDERSERVED_NICHES_14.includes(p.niche)) return false;
+      } else if (selectedNiche === 'new50') {
+        if (!NEW_50_NICHES.includes(p.niche)) return false;
+      } else if (selectedNiche !== 'all') {
+        const target = selectedNiche.trim().toLowerCase();
+        const pn = p.niche.toLowerCase();
+        if (pn !== target && !pn.includes(target) && !target.includes(pn)) return false;
+      }
+      if (selectedSection !== 'all' && p.section !== selectedSection) return false;
+      if (selectedRole !== 'all' && p.role.toLowerCase() !== selectedRole.toLowerCase()) return false;
+      if (!matchesComplexityFilter(p.difficulty, selectedDifficulty)) return false;
+      if (selectedFramework !== 'all' && p.framework !== selectedFramework) return false;
+      if (showSavedOnly && !isFavorite(p.id)) return false;
+
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const match =
+          p.title.toLowerCase().includes(q) ||
+          p.niche.toLowerCase().includes(q) ||
+          p.role.toLowerCase().includes(q) ||
+          (p.sectionName && p.sectionName.toLowerCase().includes(q)) ||
+          (p.tags && p.tags.some((t) => t.toLowerCase().includes(q)));
+        if (!match) return false;
+      }
+      return true;
+    });
+    pool.push(...matchingFlagships);
+
+    // When viewing 'all' with no section/role filter, also include the 48 deep enterprise expansion cards
+    if (selectedNiche === 'all' && selectedSection === 'all' && selectedRole === 'all') {
       const matchingExp = expansionPromptItems.filter(p => {
         if (!matchesComplexityFilter(p.difficulty, selectedDifficulty)) return false;
         if (selectedFramework !== 'all' && p.framework !== selectedFramework) return false;
@@ -287,34 +330,78 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
       pool.push(...matchingExp);
     }
 
-    // Standard virtual pool generation
-    let poolSize = 3000;
-    const nicheIndices: number[] = selectedNiche === 'all'
-      ? NICHES_LIST.map((_, i) => i)
-      : [NICHES_LIST.indexOf(selectedNiche)].filter(i => i >= 0);
+    // Standard 150,000-prompt deterministic pool generation (300 niches × 500 unique prompts/niche)
+    const resolveNicheIndices = (target: string): number[] => {
+      if (target === 'all') return NICHES_LIST.map((_, i) => i);
+      if (target === 'underserved') {
+        return UNDERSERVED_NICHES_14.map((n) => NICHES_LIST.indexOf(n)).filter((i) => i >= 0);
+      }
+      if (target === 'new50') {
+        return NEW_50_NICHES.map((n) => NICHES_LIST.indexOf(n)).filter((i) => i >= 0);
+      }
+      const exactIdx = NICHES_LIST.indexOf(target);
+      if (exactIdx >= 0) return [exactIdx];
+      const lower = target.trim().toLowerCase();
+      const ciIdx = NICHES_LIST.findIndex((n) => n.toLowerCase() === lower);
+      if (ciIdx >= 0) return [ciIdx];
+      const fuzzyMatches = NICHES_LIST.reduce<number[]>((acc, n, i) => {
+        const nl = n.toLowerCase();
+        if (nl.includes(lower) || lower.includes(nl)) acc.push(i);
+        return acc;
+      }, []);
+      return fuzzyMatches;
+    };
+    const nicheIndices = resolveNicheIndices(selectedNiche);
 
+    if (nicheIndices.length === 0) return pool;
+
+    // Fast-path virtual modes skip eager array materialization so all 150,000 prompts page cleanly in O(1)
+    const canUseVirtualMode =
+      (selectedNiche === 'all' || selectedNiche === 'new50' || selectedNiche === 'underserved') &&
+      selectedSection === 'all' &&
+      selectedRole === 'all' &&
+      selectedDifficulty === 'all' &&
+      selectedFramework === 'all' &&
+      !showSavedOnly &&
+      !searchQuery.trim() &&
+      sortBy === 'default';
+
+    if (canUseVirtualMode) {
+      return pool;
+    }
+
+    const maxScan = nicheIndices.length === 1 ? PROMPTS_PER_NICHE : 12000;
     let idCounter = 0;
-    for (let i = 0; i < poolSize; i++) {
+
+    for (let i = 0; i < maxScan; i++) {
       const nIdx = nicheIndices[i % nicheIndices.length];
-      const globalIdx = nIdx * 500 + Math.floor(i / nicheIndices.length);
+      const localSlot = Math.floor(i / nicheIndices.length);
+      if (localSlot >= PROMPTS_PER_NICHE) break;
+
+      const globalIdx = nIdx * PROMPTS_PER_NICHE + localSlot;
       const prompt = getPromptByIndex(globalIdx);
 
       // Check filters
+      if (selectedSection !== 'all' && prompt.section !== selectedSection) continue;
+      if (selectedRole !== 'all' && prompt.role.toLowerCase() !== selectedRole.toLowerCase()) continue;
       if (!matchesComplexityFilter(prompt.difficulty, selectedDifficulty)) continue;
       if (selectedFramework !== 'all' && prompt.framework !== selectedFramework) continue;
       if (showSavedOnly && !isFavorite(prompt.id)) continue;
 
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
-        const match = prompt.title.toLowerCase().includes(q) ||
-                      prompt.niche.toLowerCase().includes(q) ||
-                      prompt.role.toLowerCase().includes(q);
+        const match =
+          prompt.title.toLowerCase().includes(q) ||
+          prompt.niche.toLowerCase().includes(q) ||
+          prompt.role.toLowerCase().includes(q) ||
+          (prompt.sectionName && prompt.sectionName.toLowerCase().includes(q)) ||
+          (prompt.category && prompt.category.toLowerCase().includes(q));
         if (!match) continue;
       }
 
       pool.push(prompt);
       idCounter++;
-      if (idCounter >= 1200) break;
+      if (idCounter >= 1500) break;
     }
 
     // Sort pool
@@ -329,6 +416,8 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
     return pool;
   }, [
     selectedNiche,
+    selectedSection,
+    selectedRole,
     selectedDifficulty,
     selectedFramework,
     searchQuery,
@@ -338,11 +427,79 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
     expansionPromptItems
   ]);
 
-  const totalPages = Math.max(1, Math.ceil(promptsPool.length / ITEMS_PER_PAGE));
+  // Specialist roles available for the currently selected niche (8–10 roles per niche)
+  const activeNicheRoles = useMemo<string[]>(() => {
+    if (
+      selectedNiche === 'all' ||
+      selectedNiche === 'underserved' ||
+      selectedNiche === 'new50' ||
+      selectedNiche === 'expansion'
+    ) {
+      return [];
+    }
+    const exact = NICHES_LIST.find((n) => n.toLowerCase() === selectedNiche.trim().toLowerCase());
+    if (!exact) return [];
+    return getNicheMeta(exact).roles;
+  }, [selectedNiche]);
+
+  // True virtual 150K paging when browsing All (150,000), New 50 Niches (25,000), or 14 Priority Niches (7,000)
+  const isVirtualCatalogMode =
+    (selectedNiche === 'all' || selectedNiche === 'new50' || selectedNiche === 'underserved') &&
+    selectedSection === 'all' &&
+    selectedRole === 'all' &&
+    selectedDifficulty === 'all' &&
+    selectedFramework === 'all' &&
+    !showSavedOnly &&
+    !searchQuery.trim() &&
+    sortBy === 'default';
+
+  const virtualNicheIndices = useMemo<number[]>(() => {
+    if (!isVirtualCatalogMode) return [];
+    if (selectedNiche === 'new50') {
+      return NEW_50_NICHES.map((n) => NICHES_LIST.indexOf(n)).filter((i) => i >= 0);
+    }
+    if (selectedNiche === 'underserved') {
+      return UNDERSERVED_NICHES_14.map((n) => NICHES_LIST.indexOf(n)).filter((i) => i >= 0);
+    }
+    return NICHES_LIST.map((_, i) => i);
+  }, [isVirtualCatalogMode, selectedNiche]);
+
+  const totalMatchingCount = isVirtualCatalogMode
+    ? selectedNiche === 'all'
+      ? TOTAL_PROMPTS_150K
+      : virtualNicheIndices.length * PROMPTS_PER_NICHE
+    : promptsPool.length;
+
+  const totalPages = Math.max(1, Math.ceil(totalMatchingCount / ITEMS_PER_PAGE));
+
   const currentPagePrompts = useMemo(() => {
     const start = (currentPage - 1) * ITEMS_PER_PAGE;
-    return promptsPool.slice(start, start + ITEMS_PER_PAGE);
-  }, [promptsPool, currentPage]);
+    if (!isVirtualCatalogMode) {
+      return promptsPool.slice(start, start + ITEMS_PER_PAGE);
+    }
+
+    const items: PromptItem[] = [];
+    const curatedCount = promptsPool.length;
+    const nCount = virtualNicheIndices.length;
+    if (nCount === 0) return items;
+
+    for (let offset = 0; offset < ITEMS_PER_PAGE; offset++) {
+      const virtualPos = start + offset;
+      if (virtualPos >= totalMatchingCount) break;
+
+      if (virtualPos < curatedCount) {
+        items.push(promptsPool[virtualPos]);
+      } else {
+        const genPos = virtualPos - curatedCount;
+        // Interleave across niches so early pages showcase rich diversity while covering all 150,000 items uniquely
+        const nIdx = virtualNicheIndices[genPos % nCount];
+        const localSlot = Math.floor(genPos / nCount) % PROMPTS_PER_NICHE;
+        const globalIdx = nIdx * PROMPTS_PER_NICHE + localSlot;
+        items.push(getPromptByIndex(globalIdx));
+      }
+    }
+    return items;
+  }, [promptsPool, currentPage, isVirtualCatalogMode, virtualNicheIndices, totalMatchingCount]);
 
   const handleCardExpand = (prompt: PromptItem) => {
     const isCurrentlyOpen = expandedCardId === prompt.id;
@@ -491,6 +648,8 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
   const clearAllFilters = () => {
     setSearchQuery('');
     setSelectedNiche('all');
+    setSelectedSection('all');
+    setSelectedRole('all');
     setSelectedDifficulty('all');
     setSelectedFramework('all');
     setSelectedVibeAgent('all');
@@ -499,7 +658,14 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
     setCurrentPage(1);
   };
 
-  const hasActiveFilters = searchQuery || selectedNiche !== 'all' || selectedDifficulty !== 'all' || selectedFramework !== 'all' || showSavedOnly;
+  const hasActiveFilters =
+    searchQuery ||
+    selectedNiche !== 'all' ||
+    selectedSection !== 'all' ||
+    selectedRole !== 'all' ||
+    selectedDifficulty !== 'all' ||
+    selectedFramework !== 'all' ||
+    showSavedOnly;
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
@@ -513,7 +679,7 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
             type="text"
             value={searchQuery}
             onChange={(e) => { setSearchQuery(e.target.value); setCurrentPage(1); }}
-            placeholder="Search 105,000 expert prompts... (Press Ctrl+K)"
+            placeholder="Search 150,000 prompts by title, role, section, or niche... (Ctrl+K)"
             className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition-all shadow-xs"
           />
           {searchQuery && (
@@ -526,8 +692,8 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
           )}
         </div>
 
-        {/* Sort selector */}
-        <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap shrink-0">
+        {/* Sort selector & filters */}
+        <div className="flex items-center gap-2 flex-wrap shrink-0">
           <div className="relative flex items-center">
             <select
               value={sortBy}
@@ -541,6 +707,21 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
             </select>
             <ArrowUpDown className="absolute right-3 top-1/2 -translate-y-1/2 w-3 h-3 text-slate-400 pointer-events-none" />
           </div>
+
+          {/* Section filter (20 Organizational Sections) */}
+          <select
+            value={selectedSection}
+            onChange={(e) => { setSelectedSection(e.target.value); setCurrentPage(1); }}
+            className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 focus:outline-none focus:border-orange-500 cursor-pointer shadow-xs hover:border-orange-300"
+            title="Filter by organizational section"
+          >
+            <option value="all">All 20 Sections</option>
+            {PROMPT_SECTIONS.map((sec) => (
+              <option key={sec.id} value={sec.id}>
+                {sec.emoji} {sec.name}
+              </option>
+            ))}
+          </select>
 
           {/* Framework filter */}
           <select
@@ -581,11 +762,20 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
             <span>Saved</span>
           </button>
 
+          {/* Master Index & 150 Batches Button */}
+          <button
+            onClick={() => setIsMasterIndexOpen(true)}
+            className="px-3.5 py-2 rounded-xl border border-slate-900 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
+            title="Open 150K Master Index, 300 Niches, 20 Sections, 2,400+ Specialist Roles, and Sequential 1,000-Prompt Batch Exporter"
+          >
+            <Layers className="w-3.5 h-3.5 text-orange-400" />
+            <span>Master Index (150K)</span>
+          </button>
+
           {/* Batch Export Button */}
           <button
             onClick={() => {
               if (selectedCount === 0) {
-                // If nothing selected yet, select current page by default
                 handleToggleSelectCurrentPage();
               }
               setIsBatchExportOpen(true);
@@ -624,8 +814,8 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
         </div>
       </div>
 
-      {/* 210 Niche Navigation Bar */}
-      <div className="relative flex items-center gap-2 mb-6 bg-white p-2 rounded-2xl border border-slate-200/80 shadow-xs">
+      {/* 300 Niche Navigation Bar */}
+      <div className="relative flex items-center gap-2 mb-4 bg-white p-2 rounded-2xl border border-slate-200/80 shadow-xs">
         <button
           onClick={() => scrollNiches('left')}
           className="w-8 h-8 rounded-xl border border-slate-200 bg-slate-50 hover:bg-orange-50 text-slate-600 hover:text-orange-600 flex items-center justify-center shrink-0 z-10 shadow-xs transition-colors"
@@ -640,22 +830,52 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
         >
           {/* All category pill */}
           <button
-            onClick={() => { setSelectedNiche('all'); setCurrentPage(1); }}
+            onClick={() => { setSelectedNiche('all'); setSelectedRole('all'); setCurrentPage(1); }}
             className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1.5 shrink-0 ${
               selectedNiche === 'all'
                 ? 'bg-gradient-to-r from-orange-500 to-red-500 text-white shadow-xs'
                 : 'border border-slate-200 text-slate-600 hover:bg-orange-50 hover:text-orange-600 hover:border-orange-200'
             }`}
           >
-            <span>✦ All</span>
+            <span>✦ All 300 Niches</span>
             <span className={`text-[10px] px-1.5 py-0.2 rounded-md ${selectedNiche === 'all' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'}`}>
-              105K
+              150K
+            </span>
+          </button>
+
+          {/* 50 Brand-New High-Demand Niches pill */}
+          <button
+            onClick={() => { setSelectedNiche('new50'); setSelectedRole('all'); setCurrentPage(1); }}
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1.5 shrink-0 ${
+              selectedNiche === 'new50'
+                ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-xs font-black'
+                : 'border border-emerald-300 bg-emerald-50/70 text-emerald-900 hover:bg-emerald-100'
+            }`}
+          >
+            <span>🆕 50 New Niches</span>
+            <span className={`text-[10px] px-1.5 py-0.2 rounded-md ${selectedNiche === 'new50' ? 'bg-white/20 text-white' : 'bg-emerald-200/80 text-emerald-900 font-bold'}`}>
+              25K
+            </span>
+          </button>
+
+          {/* 14 Underserved Priority Niches pill */}
+          <button
+            onClick={() => { setSelectedNiche('underserved'); setSelectedRole('all'); setCurrentPage(1); }}
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1.5 shrink-0 ${
+              selectedNiche === 'underserved'
+                ? 'bg-gradient-to-r from-slate-900 to-slate-700 text-white shadow-xs font-black'
+                : 'border border-slate-300 bg-slate-50 text-slate-800 hover:bg-slate-100'
+            }`}
+          >
+            <span>🚀 14 Priority Niches</span>
+            <span className={`text-[10px] px-1.5 py-0.2 rounded-md ${selectedNiche === 'underserved' ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-800 font-bold'}`}>
+              7K
             </span>
           </button>
 
           {/* 6 Enterprise Expansion Niches quick pill */}
           <button
-            onClick={() => { setSelectedNiche('expansion'); setCurrentPage(1); }}
+            onClick={() => { setSelectedNiche('expansion'); setSelectedRole('all'); setCurrentPage(1); }}
             className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1.5 shrink-0 ${
               selectedNiche === 'expansion'
                 ? 'bg-gradient-to-r from-orange-600 via-red-600 to-rose-600 text-white shadow-xs font-black'
@@ -674,7 +894,7 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
             return (
               <button
                 key={nicheName}
-                onClick={() => { setSelectedNiche(nicheName); setCurrentPage(1); }}
+                onClick={() => { setSelectedNiche(nicheName); setSelectedRole('all'); setCurrentPage(1); }}
                 className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 shrink-0 ${
                   isSelected
                     ? 'bg-gradient-to-r from-orange-500 to-red-500 text-white shadow-xs font-bold'
@@ -697,12 +917,64 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
         </button>
       </div>
 
+      {/* Dynamic Niche Specialist Roles Bar (shows all 8–10 tailored roles whenever a niche is selected) */}
+      {activeNicheRoles.length > 0 && (
+        <div className="mb-5 p-3 rounded-2xl bg-gradient-to-r from-slate-50 via-white to-orange-50/40 border border-slate-200/80 shadow-2xs">
+          <div className="flex items-center justify-between mb-2 px-1 flex-wrap gap-2">
+            <span className="text-[11px] font-black uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
+              <span>👤 Specialist Roles in {selectedNiche} ({activeNicheRoles.length} Roles):</span>
+            </span>
+            {selectedRole !== 'all' && (
+              <button
+                onClick={() => { setSelectedRole('all'); setCurrentPage(1); }}
+                className="text-[11px] font-bold text-orange-600 hover:text-orange-700 underline"
+              >
+                Show all {activeNicheRoles.length} roles
+              </button>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <button
+              onClick={() => { setSelectedRole('all'); setCurrentPage(1); }}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${
+                selectedRole === 'all'
+                  ? 'bg-slate-900 text-white shadow-2xs'
+                  : 'bg-white border border-slate-200 text-slate-600 hover:border-orange-300 hover:text-orange-700'
+              }`}
+            >
+              All {activeNicheRoles.length} Roles
+            </button>
+            {activeNicheRoles.map((roleTitle) => (
+              <button
+                key={roleTitle}
+                onClick={() => { setSelectedRole(roleTitle); setCurrentPage(1); }}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all ${
+                  selectedRole === roleTitle
+                    ? 'bg-gradient-to-r from-orange-500 to-red-500 text-white shadow-2xs font-bold'
+                    : 'bg-white border border-slate-200 text-slate-700 hover:border-orange-300 hover:bg-orange-50/60 hover:text-orange-700'
+                }`}
+              >
+                {roleTitle}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Results Header Info with Select All Page control */}
       <div className="flex items-center justify-between text-xs text-slate-500 font-medium mb-4 px-1 flex-wrap gap-2">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 flex-wrap">
           <div>
-            Showing <strong className="text-slate-900 font-bold">{promptsPool.length.toLocaleString()}</strong> prompts
-            {selectedNiche !== 'all' && <span> in <strong className="text-orange-600 font-bold">{selectedNiche}</strong></span>}
+            Showing <strong className="text-slate-900 font-bold">{totalMatchingCount.toLocaleString()}</strong> prompts
+            {selectedNiche === 'all' && <span> across <strong className="text-orange-600 font-bold">300 Niches</strong> · <strong className="text-slate-700">2,400+ Roles</strong></span>}
+            {selectedNiche === 'new50' && <span> in <strong className="text-emerald-600 font-bold">50 Brand-New Niches</strong></span>}
+            {selectedNiche === 'underserved' && <span> in <strong className="text-orange-600 font-bold">14 Priority Underserved Niches</strong></span>}
+            {selectedNiche !== 'all' && selectedNiche !== 'new50' && selectedNiche !== 'underserved' && (
+              <span> in <strong className="text-orange-600 font-bold">{selectedNiche}</strong></span>
+            )}
+            {selectedRole !== 'all' && (
+              <span> · Role: <strong className="text-slate-900 font-bold">{selectedRole}</strong></span>
+            )}
             {searchQuery && (
               <span className="ml-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-orange-100/70 text-orange-800 text-[11px] font-bold">
                 matching "{searchQuery}"
@@ -865,6 +1137,11 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
                         <h3 className="text-sm font-bold text-slate-900 leading-tight truncate">
                           {effectivePrompt.title}
                         </h3>
+                        {prompt.id.startsWith('new150k-') && (
+                          <span className="text-[10px] font-black px-1.5 py-0.5 rounded-md bg-gradient-to-r from-orange-500 to-rose-500 text-white shrink-0">
+                            ✨ NEW 150K
+                          </span>
+                        )}
                         {effectivePrompt.isCustomized && (
                           <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-300 shrink-0">
                             Customized
@@ -886,6 +1163,11 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
                         <span className="text-[11px] font-medium px-2 py-0.5 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 truncate max-w-[140px]">
                           {effectivePrompt.role}
                         </span>
+                        {prompt.sectionName && (
+                          <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-lg bg-indigo-50 border border-indigo-200/80 text-indigo-700 truncate max-w-[145px]">
+                            {prompt.sectionName}
+                          </span>
+                        )}
                         <ComplexityBadge difficulty={prompt.difficulty} />
                       </div>
                     </div>
@@ -942,7 +1224,11 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
                               : 'bg-white text-slate-700 border border-slate-200 hover:border-orange-300'
                           }`}
                         >
-                          📋 GEPA 6-Block
+                          {prompt.section === 'visual-prompt-direction' ||
+                          prompt.section === 'ai-image-prompts' ||
+                          prompt.section === 'portrait-photography'
+                            ? '🎨 Master Image Prompt'
+                            : '📋 GEPA 6-Block'}
                         </button>
                         <button
                           onClick={() => setActiveFwTab(prev => ({ ...prev, [prompt.id]: 'fable5' }))}
@@ -1474,9 +1760,9 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
         </div>
       )}
 
-      {/* Pagination Controls */}
+      {/* Pagination Controls with Direct Page Jump across all 150,000 Prompts */}
       {totalPages > 1 && (
-        <div className="flex items-center justify-center gap-2 py-4">
+        <div className="flex items-center justify-center gap-2 py-4 flex-wrap">
           <button
             onClick={() => { setCurrentPage(prev => Math.max(1, prev - 1)); window.scrollTo({ top: 400, behavior: 'smooth' }); }}
             disabled={currentPage === 1}
@@ -1499,13 +1785,13 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
                 <button
                   key={pageNum}
                   onClick={() => { setCurrentPage(pageNum); window.scrollTo({ top: 400, behavior: 'smooth' }); }}
-                  className={`w-8 h-8 rounded-xl text-xs font-bold transition-all ${
+                  className={`min-w-8 px-2 h-8 rounded-xl text-xs font-bold transition-all ${
                     isActive
                       ? 'bg-gradient-to-r from-orange-500 to-red-500 text-white shadow-md shadow-orange-500/20'
                       : 'border border-slate-200 bg-white text-slate-700 hover:bg-orange-50 hover:text-orange-600'
                   }`}
                 >
-                  {pageNum}
+                  {pageNum.toLocaleString()}
                 </button>
               );
             })}
@@ -1518,6 +1804,36 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
           >
             Next →
           </button>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const parsed = parseInt(jumpPageInput, 10);
+              if (!Number.isNaN(parsed)) {
+                setCurrentPage(Math.max(1, Math.min(totalPages, parsed)));
+                setJumpPageInput('');
+                window.scrollTo({ top: 400, behavior: 'smooth' });
+              }
+            }}
+            className="flex items-center gap-1.5 pl-2 ml-1 border-l border-slate-200 text-xs text-slate-500"
+          >
+            <span>Page {currentPage.toLocaleString()} of {totalPages.toLocaleString()}</span>
+            <input
+              type="number"
+              min={1}
+              max={totalPages}
+              value={jumpPageInput}
+              onChange={(e) => setJumpPageInput(e.target.value)}
+              placeholder="Jump..."
+              className="w-20 px-2 py-1 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:border-orange-500"
+            />
+            <button
+              type="submit"
+              className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold transition-colors"
+            >
+              Go
+            </button>
+          </form>
         </div>
       )}
 
@@ -1538,6 +1854,21 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
         isOpen={isAppendixModalOpen}
         onClose={() => setIsAppendixModalOpen(false)}
         onCopy={onCopy}
+      />
+
+      {/* 150K Master Index, Schema, 120 Roles, 15 Sections & 150 Sequential Batches Modal */}
+      <MasterIndexModal
+        isOpen={isMasterIndexOpen}
+        onClose={() => setIsMasterIndexOpen(false)}
+        onCopy={onCopy}
+        onSelectNiche={(n) => {
+          setSelectedNiche(n);
+          setCurrentPage(1);
+        }}
+        onSelectSection={(s) => {
+          setSelectedSection(s);
+          setCurrentPage(1);
+        }}
       />
     </div>
   );

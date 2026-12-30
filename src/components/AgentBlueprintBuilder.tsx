@@ -3,6 +3,7 @@ import { Bot, Copy, Check, Download, Sparkles, CheckCircle2, ShieldCheck, Refres
 import { AGENT_BLUEPRINT_PRESETS } from '../data/templates';
 import { AgentBlueprintPreset } from '../types';
 import { promptOsWebMcpTools } from '../utils/webmcp';
+import { CodeOutputWorkbench, GeneratedCodeFile } from './CodeOutputWorkbench';
 
 interface AgentBlueprintBuilderProps {
   onCopy: (text: string, title: string) => void;
@@ -17,6 +18,7 @@ export const AgentBlueprintBuilder: React.FC<AgentBlueprintBuilderProps> = ({ on
   const [maxIterations, setMaxIterations] = useState(selectedPreset.maxIterations);
   const [copied, setCopied] = useState(false);
   const [copiedRecord, setCopiedRecord] = useState<string | null>(null);
+  const [exportFormat, setExportFormat] = useState<'markdown' | 'python' | 'typescript'>('python');
 
   // WebMCP tool execution interactive state
   const [selectedMcpTool, setSelectedMcpTool] = useState('search_prompts');
@@ -118,6 +120,156 @@ ${selectedPreset.systemPrompt}`;
   };
 
   const blueprintContent = generateFullBlueprint();
+
+  const slugName = selectedPreset.name.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+
+  const pythonAgentCode = `"""Executable Autonomous Agent Runner — ${selectedPreset.name} (PromptOS MegaKit)."""
+import json
+import logging
+import os
+import time
+from dotenv import load_dotenv
+from google import genai
+
+load_dotenv()
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+logger = logging.getLogger("${slugName}")
+
+AGENT_CONFIG = {
+    "name": ${JSON.stringify(selectedPreset.name)},
+    "role": ${JSON.stringify(agentRole)},
+    "goal": ${JSON.stringify(agentGoal)},
+    "autonomy_level": ${JSON.stringify(agentAutonomy)},
+    "max_iterations": ${maxIterations},
+    "max_retries": ${selectedPreset.retryContract.maxRetries},
+    "stop_conditions": ${JSON.stringify(selectedPreset.completionCriteria, null, 4)},
+    "tools": ${JSON.stringify(selectedPreset.tools, null, 4)},
+}
+
+SYSTEM_PROMPT = ${JSON.stringify(selectedPreset.systemPrompt)}
+
+
+def run_agent(task_input: str) -> dict:
+    api_key = os.environ.get("GEMINI_API_KEY")
+    if not api_key:
+        raise EnvironmentError("Missing GEMINI_API_KEY. Copy .env.example to .env.")
+
+    client = genai.Client(api_key=api_key)
+    previous_id = None
+    history = []
+
+    for turn in range(1, AGENT_CONFIG["max_iterations"] + 1):
+        prompt = (
+            f"Turn {turn}/{AGENT_CONFIG['max_iterations']}. Goal: {AGENT_CONFIG['goal']}\\n"
+            f"Task Input: {task_input}\\n"
+            f"Completion Criteria: {json.dumps(AGENT_CONFIG['stop_conditions'])}\\n"
+            "Return JSON with keys: status ('continue' | 'complete'), reasoning, tool_call (nullable), deliverable."
+        )
+        last_err = None
+        for attempt in range(1, AGENT_CONFIG["max_retries"] + 1):
+            try:
+                interaction = client.interactions.create(
+                    model="gemini-helium",
+                    input=prompt,
+                    system_instruction=SYSTEM_PROMPT,
+                    previous_interaction_id=previous_id,
+                    store=True,
+                )
+                previous_id = getattr(interaction, "id", None)
+                output = (interaction.output_text or "").strip()
+                history.append({"turn": turn, "output": output})
+                if '"status": "complete"' in output.lower() or turn == AGENT_CONFIG["max_iterations"]:
+                    return {"agent": AGENT_CONFIG["name"], "turns_used": turn, "final_output": output, "trace": history}
+                break
+            except Exception as exc:
+                last_err = exc
+                wait_s = 2 ** attempt
+                logger.warning("Attempt %s failed (%s); retrying in %ss", attempt, exc, wait_s)
+                time.sleep(wait_s)
+        else:
+            return {
+                "status": "escalated",
+                "fallback_action": ${JSON.stringify(selectedPreset.retryContract.fallbackAction)},
+                "error": str(last_err),
+            }
+
+    return {"agent": AGENT_CONFIG["name"], "turns_used": len(history), "trace": history}
+
+
+if __name__ == "__main__":
+    print(json.dumps(run_agent("Execute primary workflow on staging payload."), indent=2))
+`;
+
+  const tsAgentCode = `import "dotenv/config";
+import { GoogleGenAI } from "@google/genai";
+
+export const AGENT_CONTRACT = {
+  name: ${JSON.stringify(selectedPreset.name)},
+  role: ${JSON.stringify(agentRole)},
+  goal: ${JSON.stringify(agentGoal)},
+  autonomyLevel: ${JSON.stringify(agentAutonomy)},
+  maxIterations: ${maxIterations},
+  maxRetries: ${selectedPreset.retryContract.maxRetries},
+  fallbackAction: ${JSON.stringify(selectedPreset.retryContract.fallbackAction)},
+  tools: ${JSON.stringify(selectedPreset.tools, null, 2)},
+  stopConditions: ${JSON.stringify(selectedPreset.completionCriteria, null, 2)},
+} as const;
+
+const SYSTEM_INSTRUCTION = ${JSON.stringify(selectedPreset.systemPrompt)};
+
+export async function executeAgent(taskInput: string) {
+  if (!process.env.GEMINI_API_KEY) {
+    throw new Error("Missing GEMINI_API_KEY in environment.");
+  }
+
+  const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+  let previousInteractionId: string | undefined;
+  const trace: Array<{ turn: number; output: string }> = [];
+
+  for (let turn = 1; turn <= AGENT_CONTRACT.maxIterations; turn++) {
+    let attempt = 0;
+    while (attempt < AGENT_CONTRACT.maxRetries) {
+      attempt++;
+      try {
+        const interaction = await ai.interactions.create({
+          model: "gemini-helium",
+          system_instruction: SYSTEM_INSTRUCTION,
+          previous_interaction_id: previousInteractionId,
+          store: true,
+          input: \`Turn \${turn}/\${AGENT_CONTRACT.maxIterations} | Goal: \${AGENT_CONTRACT.goal}\\nTask: \${taskInput}\\nStop Conditions: \${JSON.stringify(AGENT_CONTRACT.stopConditions)}\`,
+        });
+        previousInteractionId = interaction.id;
+        const output = (interaction.output_text || "").trim();
+        trace.push({ turn, output });
+        if (output.toLowerCase().includes("complete") || turn === AGENT_CONTRACT.maxIterations) {
+          return { agent: AGENT_CONTRACT.name, turnsUsed: turn, finalOutput: output, trace };
+        }
+        break;
+      } catch (err) {
+        if (attempt >= AGENT_CONTRACT.maxRetries) {
+          return {
+            status: "escalated",
+            fallbackAction: AGENT_CONTRACT.fallbackAction,
+            error: err instanceof Error ? err.message : String(err),
+          };
+        }
+        await new Promise((r) => setTimeout(r, 1000 * 2 ** attempt));
+      }
+    }
+  }
+
+  return { agent: AGENT_CONTRACT.name, turnsUsed: trace.length, trace };
+}
+
+if (import.meta.url === \`file://\${process.argv[1]}\`) {
+  executeAgent("Execute primary mission on staging dataset.")
+    .then((res) => console.log(JSON.stringify(res, null, 2)))
+    .catch((err) => {
+      console.error(err);
+      process.exit(1);
+    });
+}
+`;
 
   const handleCopyBlueprint = () => {
     onCopy(blueprintContent, `Agent Blueprint — ${selectedPreset.name}`);
@@ -1221,26 +1373,43 @@ ${selectedPreset.systemPrompt}`;
               </div>
             </div>
 
-            {/* Generated Blueprint Code View */}
+            {/* Generated Blueprint & Executable Code Workbench */}
             <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-orange-600 flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>Verified Agentic Specification</span>
-                </h4>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-0.5">
+                  {[
+                    { id: 'python', label: 'Python Agent Runner' },
+                    { id: 'typescript', label: 'TypeScript Agent Runner' },
+                    { id: 'markdown', label: 'Markdown Spec (.md)' },
+                  ].map((mode) => (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      onClick={() => setExportFormat(mode.id as any)}
+                      className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+                        exportFormat === mode.id
+                          ? 'bg-slate-900 dark:bg-orange-600 text-white'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
+                      }`}
+                    >
+                      {mode.label}
+                    </button>
+                  ))}
+                </div>
 
                 <div className="flex items-center gap-2">
                   <button
+                    type="button"
                     onClick={handleCopyBlueprint}
-                    className="px-3.5 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs transition-all"
+                    className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium text-xs inline-flex items-center gap-1.5 transition-colors"
                   >
                     {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                    <span>{copied ? 'Copied' : 'Copy Blueprint'}</span>
+                    <span>{copied ? 'Copied Spec' : 'Copy .md'}</span>
                   </button>
-
                   <button
+                    type="button"
                     onClick={handleDownload}
-                    className="px-3.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs flex items-center gap-1.5 transition-colors"
+                    className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium text-xs inline-flex items-center gap-1.5 transition-colors"
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>Download .md</span>
@@ -1248,9 +1417,66 @@ ${selectedPreset.systemPrompt}`;
                 </div>
               </div>
 
-              <pre className="p-4 rounded-xl bg-slate-900 text-orange-200 font-mono text-xs leading-relaxed whitespace-pre-wrap max-h-[380px] overflow-y-auto">
-                {blueprintContent}
-              </pre>
+              {(() => {
+                const blueprintFiles: GeneratedCodeFile[] =
+                  exportFormat === 'python'
+                    ? [
+                        { id: 'main', filename: `${slugName}_agent.py`, language: 'python', content: pythonAgentCode, description: 'Google GenAI Interactions API runner' },
+                        { id: 'spec', filename: `agent_blueprint_${slugName}.md`, language: 'markdown', content: blueprintContent, description: 'Full architectural spec' },
+                        { id: 'deps', filename: 'requirements.txt', language: 'text', content: 'google-genai>=1.0.0\npython-dotenv>=1.0.1\npytest>=8.3.0' },
+                        { id: 'env', filename: '.env.example', language: 'bash', content: 'GEMINI_API_KEY=your_gemini_api_key_here' },
+                      ]
+                    : exportFormat === 'typescript'
+                    ? [
+                        { id: 'main', filename: `${slugName}_agent.ts`, language: 'typescript', content: tsAgentCode, description: '@google/genai Interactions API runner' },
+                        { id: 'spec', filename: `agent_blueprint_${slugName}.md`, language: 'markdown', content: blueprintContent, description: 'Full architectural spec' },
+                        {
+                          id: 'deps',
+                          filename: 'package.json',
+                          language: 'json',
+                          content: JSON.stringify(
+                            {
+                              name: `agent-${slugName.replace(/_/g, '-')}`,
+                              version: '1.0.0',
+                              type: 'module',
+                              scripts: { start: `tsx ${slugName}_agent.ts` },
+                              dependencies: { '@google/genai': '^3.6.1', dotenv: '^16.4.7' },
+                            },
+                            null,
+                            2
+                          ),
+                        },
+                        { id: 'env', filename: '.env.example', language: 'bash', content: 'GEMINI_API_KEY=your_gemini_api_key_here' },
+                      ]
+                    : [
+                        { id: 'main', filename: `agent_blueprint_${slugName}.md`, language: 'markdown', content: blueprintContent, description: 'Verified Agentic Specification' },
+                        { id: 'py', filename: `${slugName}_agent.py`, language: 'python', content: pythonAgentCode, description: 'Python runner' },
+                        { id: 'ts', filename: `${slugName}_agent.ts`, language: 'typescript', content: tsAgentCode, description: 'TypeScript runner' },
+                      ];
+
+                return (
+                  <CodeOutputWorkbench
+                    title={`Agent Runner — ${selectedPreset.name}`}
+                    framework={
+                      exportFormat === 'typescript'
+                        ? '@google/genai Interactions API (TypeScript)'
+                        : exportFormat === 'python'
+                        ? 'google-genai Interactions API (Python)'
+                        : 'Agentic Blueprint Specification'
+                    }
+                    files={blueprintFiles}
+                    installCommand={
+                      exportFormat === 'python'
+                        ? 'pip install google-genai python-dotenv'
+                        : exportFormat === 'typescript'
+                        ? 'npm install @google/genai dotenv && npm install -D tsx'
+                        : undefined
+                    }
+                    onCopy={onCopy}
+                    resetKey={`${selectedPreset.id}-${exportFormat}`}
+                  />
+                );
+              })()}
             </div>
           </div>
         </div>

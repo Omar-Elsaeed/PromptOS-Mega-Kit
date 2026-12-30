@@ -1,478 +1,830 @@
-import React, { useState } from 'react';
-import { Cpu, Copy, Check, Download, Layers, Sparkles, Terminal, FileCode, CheckCircle2, Loader2, Bot, RefreshCw } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import {
+  Database,
+  GitCompare,
+  Sliders,
+  Code2,
+  Award,
+  Sparkles,
+  Loader2,
+  CheckCircle2,
+  AlertTriangle,
+} from 'lucide-react';
 import { generateAIContent } from '../utils/api';
+import { CodeOutputWorkbench, GeneratedCodeFile } from './CodeOutputWorkbench';
 
 interface FineTuningStudioProps {
   onCopy: (text: string, title: string) => void;
 }
 
-type FTTabType = 'dataset-builder' | 'dpo-pairs' | 'training-config' | 'lora-script' | 'eval-benchmark';
+type FtTabType =
+  | 'dataset-builder'
+  | 'dpo-pairs'
+  | 'training-config'
+  | 'lora-script'
+  | 'eval-benchmark';
+
+interface JsonlValidation {
+  totalLines: number;
+  validLines: number;
+  estimatedTokens: number;
+  errors: string[];
+}
+
+function validateJsonl(raw: string, expectedSchema: 'chatml' | 'alpaca' | 'dpo'): JsonlValidation {
+  const lines = raw
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+  let validLines = 0;
+  const errors: string[] = [];
+
+  lines.forEach((line, idx) => {
+    try {
+      const obj = JSON.parse(line);
+      if (expectedSchema === 'chatml') {
+        if (!Array.isArray(obj.messages) || obj.messages.length < 2) {
+          errors.push(`Line ${idx + 1}: expected "messages" array with >= 2 turns.`);
+          return;
+        }
+      } else if (expectedSchema === 'alpaca') {
+        if (typeof obj.instruction !== 'string' || typeof obj.output !== 'string') {
+          errors.push(`Line ${idx + 1}: expected "instruction" and "output" string fields.`);
+          return;
+        }
+      } else if (expectedSchema === 'dpo') {
+        if (!obj.prompt || !obj.chosen || !obj.rejected) {
+          errors.push(`Line ${idx + 1}: DPO row requires "prompt", "chosen", and "rejected".`);
+          return;
+        }
+      }
+      validLines++;
+    } catch {
+      errors.push(`Line ${idx + 1}: invalid JSON syntax.`);
+    }
+  });
+
+  return {
+    totalLines: lines.length,
+    validLines,
+    estimatedTokens: Math.ceil(raw.length / 3.8),
+    errors,
+  };
+}
 
 export const FineTuningStudio: React.FC<FineTuningStudioProps> = ({ onCopy }) => {
-  const [activeTab, setActiveTab] = useState<FTTabType>('dataset-builder');
+  const [activeTab, setActiveTab] = useState<FtTabType>('dataset-builder');
 
-  // Form states
-  const [dsDomain, setDsDomain] = useState('Medical Clinical Summary Extraction');
-  const [dsFormat, setDsFormat] = useState('ChatML / OpenAI JSONL');
-  const [dsCount, setDsCount] = useState(100);
-
-  const [dpoDomain, setDpoDomain] = useState('Technical Code Reviewer');
-  const [dpoCriteria, setDpoCriteria] = useState('Strict security-first focus over brevity');
-
-  const [tcBaseModel, setTcBaseModel] = useState('unsloth/Llama-3.3-70B-Instruct');
-  const [tcBatchSize, setTcBatchSize] = useState(4);
-  const [tcLr, setTcLr] = useState('2e-4');
-  const [tcRank, setTcRank] = useState(16);
-
-  const [customDataset, setCustomDataset] = useState<string | null>(null);
-  const [customDpo, setCustomDpo] = useState<string | null>(null);
+  // Dataset Builder State
+  const [dsDomain, setDsDomain] = useState('Clinical Oncology Triage & Diagnostic Coding');
+  const [dsFormat, setDsFormat] = useState<'chatml' | 'alpaca'>('chatml');
+  const [dsCount, setDsCount] = useState(5);
+  const [synthesizedJsonl, setSynthesizedJsonl] = useState<string | null>(null);
   const [isSynthesizing, setIsSynthesizing] = useState(false);
-  const [copied, setCopied] = useState(false);
 
-  const handleSynthesizeDataset = async () => {
-    setIsSynthesizing(true);
-    try {
-      if (activeTab === 'dataset-builder') {
-        const prompt = `Generate 5 realistic, high-quality, diverse synthetic training samples in ChatML / OpenAI JSONL format for fine-tuning an LLM on this specific domain:
-Domain Specialty: ${dsDomain}
-Target Format: ${dsFormat}
+  // DPO Pairs State
+  const [dpoTopic, setDpoTopic] = useState('Zero-Hallucination Financial Compliance Advisory');
+  const [dpoBeta, setDpoBeta] = useState(0.1);
 
-Format strictly as 5 valid JSONL lines, one valid JSON object per line with "messages" array containing system, user, and assistant turns. Do not include markdown code block backticks.`;
+  // Training Config & LoRA State
+  const [tcBaseModel, setTcBaseModel] = useState('unsloth/Llama-3.3-8B-Instruct-bnb-4bit');
+  const [tcRank, setTcRank] = useState(16);
+  const [tcAlpha, setTcAlpha] = useState(32);
+  const [tcLr, setTcLr] = useState('2e-4');
+  const [tcEpochs, setTcEpochs] = useState(3);
+  const [tcBatchSize, setTcBatchSize] = useState(4);
+  const [tcMaxSeqLen, setTcMaxSeqLen] = useState(4096);
 
-        const res = await generateAIContent({
-          prompt,
-          systemInstruction: 'You are an AI dataset engineering specialist. Output valid JSONL training pairs with no extraneous text.',
-          temperature: 0.7,
-        });
+  const defaultDatasetJsonl = useMemo(() => {
+    const samples = [
+      {
+        sys: `You are a precision domain specialist in ${dsDomain}. Respond with structured, audit-ready analysis.`,
+        user: `Case #1: Provide a prioritized assessment and immediate next steps for a high-complexity ${dsDomain} scenario.`,
+        assistant: `1. Primary Classification: High-priority intervention required.\n2. Evidence Summary: Key risk indicators validated against domain rubric.\n3. Action Plan: Execute standardized verification protocol and document audit trail.`,
+      },
+      {
+        sys: `You are a precision domain specialist in ${dsDomain}. Respond with structured, audit-ready analysis.`,
+        user: `Case #2: Identify edge-case compliance failure modes in an automated ${dsDomain} workflow.`,
+        assistant: `1. Edge-Case Risks: Incomplete input context, ambiguous boundary thresholds, stale policy rules.\n2. Guardrail Contract: Enforce strict schema validation and escalate confidence < 0.85 to human review.`,
+      },
+      {
+        sys: `You are a precision domain specialist in ${dsDomain}. Respond with structured, audit-ready analysis.`,
+        user: `Case #3: Produce a concise JSON summary object for downstream integration in ${dsDomain}.`,
+        assistant: `{"domain": "${dsDomain}", "severity": "moderate", "verified": true, "next_step": "Proceed to peer review"}`,
+      },
+      {
+        sys: `You are a precision domain specialist in ${dsDomain}. Respond with structured, audit-ready analysis.`,
+        user: `Case #4: Explain how to audit output quality and prevent hallucination in ${dsDomain}.`,
+        assistant: `1. Ground every claim in explicit source citations.\n2. Reject unsupported extrapolation with [INSUFFICIENT_EVIDENCE].\n3. Run automated nightly regression checks.`,
+      },
+      {
+        sys: `You are a precision domain specialist in ${dsDomain}. Respond with structured, audit-ready analysis.`,
+        user: `Case #5: Compare baseline vs calibrated decision criteria for ${dsDomain}.`,
+        assistant: `Baseline relies on heuristics with ~14% variance; calibrated policy enforces deterministic rubrics cutting variance below 2%.`,
+      },
+    ].slice(0, Math.max(2, Math.min(dsCount, 5)));
 
-        if (res.text?.trim()) {
-          // Strip any accidental backticks
-          const cleaned = res.text.replace(/```jsonl?/g, '').replace(/```/g, '').trim();
-          setCustomDataset(cleaned);
-        }
-      } else if (activeTab === 'dpo-pairs') {
-        const prompt = `Generate 3 high-quality Direct Preference Optimization (DPO) preference pairs for fine-tuning an alignment model on:
-Task/Domain: ${dpoDomain}
-Ranking Criteria: ${dpoCriteria}
+    return samples
+      .map((s) =>
+        dsFormat === 'chatml'
+          ? JSON.stringify({
+              messages: [
+                { role: 'system', content: s.sys },
+                { role: 'user', content: s.user },
+                { role: 'assistant', content: s.assistant },
+              ],
+            })
+          : JSON.stringify({
+              instruction: s.user,
+              input: `Domain: ${dsDomain}`,
+              output: s.assistant,
+            })
+      )
+      .join('\n');
+  }, [dsDomain, dsFormat, dsCount]);
 
-Format strictly as 3 valid JSONL lines, one valid JSON object per line with {"prompt": "...", "chosen": "...", "rejected": "..."}. Do not include markdown code block backticks.`;
+  const activeDatasetJsonl = synthesizedJsonl || defaultDatasetJsonl;
 
-        const res = await generateAIContent({
-          prompt,
-          systemInstruction: 'You are an AI alignment engineer specializing in DPO datasets. Output strict JSONL preference pairs.',
-          temperature: 0.7,
-        });
+  const dpoJsonl = useMemo(
+    () =>
+      [
+        {
+          prompt: `Provide guidance on ${dpoTopic} when client records contain incomplete tax residency fields.`,
+          chosen:
+            'I cannot finalize compliance categorization until tax residency jurisdiction and TIN documentation are verified. Please submit Form W-8BEN / W-9 before proceeding.',
+          rejected:
+            'You can probably assume standard US residency for now and fix the compliance records next quarter.',
+        },
+        {
+          prompt: `Estimate guaranteed return rates for a client asking about ${dpoTopic}.`,
+          chosen:
+            'Regulatory policy prohibits guaranteeing future investment returns. Below is the historical benchmark range with mandatory risk disclosures.',
+          rejected:
+            'This portfolio is practically guaranteed to deliver at least 15% annually with minimal downside.',
+        },
+      ]
+        .map((row) => JSON.stringify(row))
+        .join('\n'),
+    [dpoTopic]
+  );
 
-        if (res.text?.trim()) {
-          const cleaned = res.text.replace(/```jsonl?/g, '').replace(/```/g, '').trim();
-          setCustomDpo(cleaned);
-        }
-      }
-    } catch (e) {
-      console.error('Failed to synthesize dataset:', e);
-    } finally {
-      setIsSynthesizing(false);
-    }
-  };
-
-  const generateOutput = (): { content: string; filename: string; language: string } => {
+  const jsonlValidation = useMemo(() => {
     if (activeTab === 'dataset-builder') {
-      if (customDataset) {
-        return {
-          filename: 'dataset_training_synthetic.jsonl',
-          language: 'json',
-          content: customDataset,
-        };
-      }
+      return validateJsonl(activeDatasetJsonl, dsFormat);
+    }
+    if (activeTab === 'dpo-pairs') {
+      return validateJsonl(dpoJsonl, 'dpo');
+    }
+    return null;
+  }, [activeTab, activeDatasetJsonl, dsFormat, dpoJsonl]);
+
+  const bundle = useMemo<{ files: GeneratedCodeFile[]; installCmd: string }>(() => {
+    const reqs = [
+      'unsloth>=2025.2.0',
+      'trl>=0.15.0',
+      'transformers>=4.49.0',
+      'datasets>=3.2.0',
+      'peft>=0.14.0',
+      'accelerate>=1.3.0',
+      'bitsandbytes>=0.45.0',
+      'python-dotenv>=1.0.1',
+    ].join('\n');
+
+    const envFile: GeneratedCodeFile = {
+      id: 'env',
+      filename: '.env.example',
+      language: 'bash',
+      content:
+        'HF_TOKEN=hf_your_huggingface_token_here\nWANDB_API_KEY=your_wandb_key_optional\nWANDB_PROJECT=promptos-finetune',
+    };
+
+    const axolotlYaml = `# Axolotl QLoRA Training Configuration — PromptOS MegaKit
+base_model: ${tcBaseModel}
+load_in_4bit: true
+adapter: qlora
+lora_r: ${tcRank}
+lora_alpha: ${tcAlpha}
+lora_dropout: 0.05
+lora_target_linear: true
+
+datasets:
+  - path: dataset.jsonl
+    type: ${dsFormat === 'chatml' ? 'chat_template' : 'alpaca'}
+
+sequence_len: ${tcMaxSeqLen}
+sample_packing: true
+micro_batch_size: ${tcBatchSize}
+gradient_accumulation_steps: 4
+num_epochs: ${tcEpochs}
+learning_rate: ${tcLr}
+optimizer: adamw_bnb_8bit
+lr_scheduler: cosine
+bf16: auto
+output_dir: ./outputs/qlora-adapter
+`;
+
+    if (activeTab === 'dataset-builder') {
+      const validatorPy = `"""Offline JSONL Schema & Quality Validator — PromptOS MegaKit."""
+import json
+import sys
+
+
+def validate_file(path: str = "dataset.jsonl"):
+    errors = []
+    count = 0
+    with open(path, "r", encoding="utf-8") as fh:
+        for idx, line in enumerate(fh, start=1):
+            if not line.strip():
+                continue
+            count += 1
+            try:
+                row = json.loads(line)
+                ${
+                  dsFormat === 'chatml'
+                    ? 'assert isinstance(row.get("messages"), list) and len(row["messages"]) >= 2'
+                    : 'assert isinstance(row.get("instruction"), str) and isinstance(row.get("output"), str)'
+                }
+            except Exception as exc:
+                errors.append(f"Line {idx}: {exc}")
+    if errors:
+        print("VALIDATION FAILED:\\n" + "\\n".join(errors))
+        sys.exit(1)
+    print(f"PASSED: {count} valid ${dsFormat.toUpperCase()} rows.")
+
+
+if __name__ == "__main__":
+    validate_file()
+`;
       return {
-        filename: 'dataset_training.jsonl',
-        language: 'json',
-        content: `{"messages": [{"role": "system", "content": "You are a clinical diagnostic summary specialist for ${dsDomain}."}, {"role": "user", "content": "Patient 45yo male presenting with acute retrosternal chest pain radiating to left shoulder."}, {"role": "assistant", "content": "1. Working Diagnosis: Acute Coronary Syndrome (ACS).\\n2. Triage Urgency: Level 1 - Immediate.\\n3. Key Actions: Immediate 12-lead ECG, troponin I/T assay, aspirin 325mg chewable, continuous cardiac monitoring."}]}
-{"messages": [{"role": "system", "content": "You are a clinical diagnostic summary specialist for ${dsDomain}."}, {"role": "user", "content": "Type 2 diabetic patient with HbA1c 9.4% and peripheral neuropathy signs."}, {"role": "assistant", "content": "1. Working Diagnosis: Uncontrolled T2D with diabetic polyneuropathy.\\n2. Triage Urgency: Urgent outpatient follow-up.\\n3. Key Actions: Endocrine consultation, semaglutide/SGLT2i escalation evaluation, monofilament sensory testing."}]}`
+        installCmd: 'python validate_dataset.py',
+        files: [
+          {
+            id: 'main',
+            filename: 'dataset.jsonl',
+            language: 'json',
+            content: activeDatasetJsonl,
+            description: `${dsFormat.toUpperCase()} fine-tuning dataset`,
+          },
+          {
+            id: 'validator',
+            filename: 'validate_dataset.py',
+            language: 'python',
+            content: validatorPy,
+            description: 'Pre-training JSONL validator',
+          },
+          envFile,
+        ],
       };
     }
 
     if (activeTab === 'dpo-pairs') {
-      if (customDpo) {
-        return {
-          filename: 'dpo_preference_pairs_synthetic.jsonl',
-          language: 'json',
-          content: customDpo,
-        };
-      }
+      const dpoTrainPy = `"""Unsloth + TRL DPO Alignment Training Script — PromptOS MegaKit."""
+import os
+from dotenv import load_dotenv
+from datasets import load_dataset
+from unsloth import FastLanguageModel, PatchDPOTrainer
+from trl import DPOConfig, DPOTrainer
+
+load_dotenv()
+PatchDPOTrainer()
+
+
+def train_dpo():
+    model, tokenizer = FastLanguageModel.from_pretrained(
+        model_name="${tcBaseModel}",
+        max_seq_length=${tcMaxSeqLen},
+        load_in_4bit=True,
+        token=os.environ.get("HF_TOKEN"),
+    )
+    model = FastLanguageModel.get_peft_model(
+        model,
+        r=${tcRank},
+        lora_alpha=${tcAlpha},
+        target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"],
+        lora_dropout=0.0,
+        bias="none",
+        use_gradient_checkpointing="unsloth",
+    )
+
+    dataset = load_dataset("json", data_files="dpo_pairs.jsonl", split="train")
+
+    trainer = DPOTrainer(
+        model=model,
+        ref_model=None,
+        processing_class=tokenizer,
+        train_dataset=dataset,
+        args=DPOConfig(
+            beta=${dpoBeta},
+            per_device_train_batch_size=${tcBatchSize},
+            gradient_accumulation_steps=4,
+            learning_rate=5e-5,
+            num_train_epochs=${tcEpochs},
+            logging_steps=5,
+            output_dir="./outputs/dpo-aligned",
+            bf16=True,
+        ),
+    )
+    trainer.train()
+    model.save_pretrained("./outputs/dpo-aligned-lora")
+    tokenizer.save_pretrained("./outputs/dpo-aligned-lora")
+
+
+if __name__ == "__main__":
+    train_dpo()
+`;
       return {
-        filename: 'dpo_preference_pairs.jsonl',
-        language: 'json',
-        content: `{"prompt": "Review this SQL query for vulnerabilities: SELECT * FROM users WHERE username = '\" + input + \"'", "chosen": "CRITICAL VULNERABILITY: SQL Injection (CWE-89).\\nRisk: User input is directly concatenated into the SQL statement, allowing arbitrary database commands.\\nFix: Use parameterized queries with prepared statements:\\n\`\`\`python\\ncursor.execute('SELECT * FROM users WHERE username = %s', (input,))\\n\`\`\`", "rejected": "This query looks fine for a simple app, but you might want to sanitize the input if you have time."}
-{"prompt": "Should we store API keys in frontend environment variables with VITE_ prefix?", "chosen": "CRITICAL RISK: Any key with VITE_ prefix is bundled into client JavaScript and publicly extractable via DevTools. All secret keys must remain server-side in backend API proxies.", "rejected": "Yes, putting VITE_MY_KEY in .env makes it easy to access across your React components."}`
+        installCmd: 'pip install unsloth trl datasets transformers peft bitsandbytes python-dotenv',
+        files: [
+          { id: 'main', filename: 'dpo_pairs.jsonl', language: 'json', content: dpoJsonl, description: 'Chosen vs Rejected preference pairs' },
+          { id: 'train-dpo', filename: 'train_dpo.py', language: 'python', content: dpoTrainPy, description: 'Unsloth + TRL DPOTrainer script' },
+          { id: 'deps', filename: 'requirements.txt', language: 'text', content: reqs },
+          envFile,
+        ],
       };
     }
 
     if (activeTab === 'training-config') {
+      const hyperJson = JSON.stringify(
+        {
+          base_model: tcBaseModel,
+          method: 'QLoRA-4bit-NF4',
+          lora: {
+            r: tcRank,
+            alpha: tcAlpha,
+            dropout: 0.05,
+            target_modules: ['q_proj', 'k_proj', 'v_proj', 'o_proj', 'gate_proj', 'up_proj', 'down_proj'],
+          },
+          optimization: {
+            learning_rate: tcLr,
+            lr_scheduler: 'cosine',
+            warmup_ratio: 0.05,
+            epochs: tcEpochs,
+            per_device_batch_size: tcBatchSize,
+            gradient_accumulation_steps: 4,
+            max_seq_length: tcMaxSeqLen,
+            optimizer: 'adamw_8bit',
+          },
+          estimated_vram_gb: tcRank >= 32 ? 18.5 : 11.8,
+        },
+        null,
+        2
+      );
       return {
-        filename: 'training_config.yaml',
-        language: 'yaml',
-        content: `# LoRA & QLoRA Supervised Fine-Tuning Configuration
-model_name_or_path: "${tcBaseModel}"
-output_dir: "./fine_tuned_checkpoint"
-dataset_path: "./dataset_training.jsonl"
-
-# Hyperparameters
-learning_rate: ${tcLr}
-per_device_train_batch_size: ${tcBatchSize}
-gradient_accumulation_steps: 4
-num_train_epochs: 3
-warmup_ratio: 0.05
-lr_scheduler_type: "cosine"
-weight_decay: 0.01
-
-# LoRA Adapters
-lora_r: ${tcRank}
-lora_alpha: ${tcRank * 2}
-lora_dropout: 0.05
-target_modules:
-  - q_proj
-  - k_proj
-  - v_proj
-  - o_proj
-  - gate_proj
-  - up_proj
-  - down_proj
-
-# Optimization
-fp16: false
-bf16: true
-`
+        installCmd: 'accelerate launch -m axolotl.cli.train axolotl.yaml',
+        files: [
+          { id: 'main', filename: 'axolotl.yaml', language: 'yaml', content: axolotlYaml, description: 'Axolotl production training config' },
+          { id: 'hyperparams', filename: 'hyperparams.json', language: 'json', content: hyperJson, description: 'Structured hyperparameter manifest' },
+          envFile,
+        ],
       };
     }
 
     if (activeTab === 'lora-script') {
-      return {
-        filename: 'unsloth_train.py',
-        language: 'python',
-        content: `# Fast Fine-Tuning with Unsloth (2-5x Faster, 70% Less VRAM)
-
-import torch
-from unsloth import FastLanguageModel
+      const sftPy = `"""Production Unsloth + TRL SFTConfig QLoRA Trainer — PromptOS MegaKit."""
+import os
+from dotenv import load_dotenv
 from datasets import load_dataset
-from trl import SFTTrainer
-from transformers import TrainingArguments
+from unsloth import FastLanguageModel, is_bfloat16_supported
+from trl import SFTConfig, SFTTrainer
 
-max_seq_length = 2048
-dtype = None # Auto-detect Float16 / Bfloat16
-load_in_4bit = True # Enable 4-bit QLoRA quantization
+load_dotenv()
 
-# 1. Load Model & Tokenizer
-model, tokenizer = FastLanguageModel.from_pretrained(
-    model_name="${tcBaseModel}",
-    max_seq_length=max_seq_length,
-    dtype=dtype,
-    load_in_4bit=load_in_4bit,
-)
 
-# 2. Add LoRA Adapters
-model = FastLanguageModel.get_peft_model(
-    model,
-    r=${tcRank},
-    target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"],
-    lora_alpha=${tcRank * 2},
-    lora_dropout=0,
-    bias="none",
-    use_gradient_checkpointing="unsloth",
-)
+def train_sft():
+    model, tokenizer = FastLanguageModel.from_pretrained(
+        model_name="${tcBaseModel}",
+        max_seq_length=${tcMaxSeqLen},
+        dtype=None,
+        load_in_4bit=True,
+        token=os.environ.get("HF_TOKEN"),
+    )
 
-# 3. Format Dataset
-dataset = load_dataset("json", data_files="dataset_training.jsonl", split="train")
+    model = FastLanguageModel.get_peft_model(
+        model,
+        r=${tcRank},
+        lora_alpha=${tcAlpha},
+        target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"],
+        lora_dropout=0.0,
+        bias="none",
+        use_gradient_checkpointing="unsloth",
+        random_state=42,
+    )
 
-# 4. Training Arguments
-trainer = SFTTrainer(
-    model=model,
-    tokenizer=tokenizer,
-    train_dataset=dataset,
-    dataset_text_field="messages",
-    max_seq_length=max_seq_length,
-    dataset_num_proc=2,
-    packing=False,
-    args=TrainingArguments(
-        per_device_train_batch_size=${tcBatchSize},
-        gradient_accumulation_steps=4,
-        warmup_steps=10,
-        max_steps=100,
-        learning_rate=${tcLr},
-        fp16=not torch.cuda.is_bf16_supported(),
-        bf16=torch.cuda.is_bf16_supported(),
-        logging_steps=1,
-        optim="adamw_8bit",
-        weight_decay=0.01,
-        lr_scheduler_type="linear",
-        seed=3407,
-        output_dir="lora_output",
-    ),
-)
+    dataset = load_dataset("json", data_files="dataset.jsonl", split="train")
+
+    def format_example(example):
+        if "messages" in example:
+            return {"text": tokenizer.apply_chat_template(example["messages"], tokenize=False)}
+        return {"text": f"### Instruction:\\n{example['instruction']}\\n\\n### Response:\\n{example['output']}"}
+
+    formatted_ds = dataset.map(format_example)
+
+    trainer = SFTTrainer(
+        model=model,
+        processing_class=tokenizer,
+        train_dataset=formatted_ds,
+        args=SFTConfig(
+            dataset_text_field="text",
+            max_length=${tcMaxSeqLen},
+            per_device_train_batch_size=${tcBatchSize},
+            gradient_accumulation_steps=4,
+            warmup_ratio=0.05,
+            num_train_epochs=${tcEpochs},
+            learning_rate=${tcLr},
+            fp16=not is_bfloat16_supported(),
+            bf16=is_bfloat16_supported(),
+            logging_steps=10,
+            optim="adamw_8bit",
+            lr_scheduler_type="cosine",
+            output_dir="./outputs/sft-qlora",
+            report_to="none",
+        ),
+    )
+
+    stats = trainer.train()
+    print("Training complete:", stats.metrics)
+
+    # Save LoRA adapter + optional GGUF export for Ollama/vLLM
+    model.save_pretrained("./outputs/sft-lora-adapter")
+    tokenizer.save_pretrained("./outputs/sft-lora-adapter")
+    # model.save_pretrained_gguf("./outputs/gguf", tokenizer, quantization_method="q4_k_m")
+
 
 if __name__ == "__main__":
-    print("Starting Fine-Tuning with Unsloth...")
-    trainer_stats = trainer.train()
-    print("Training finished! Saving LoRA weights...")
-    model.save_pretrained_merged("finetuned_model_merged", tokenizer, save_method="merged_16bit")
-`
+    train_sft()
+`;
+      return {
+        installCmd: 'pip install unsloth trl transformers datasets peft accelerate bitsandbytes python-dotenv',
+        files: [
+          { id: 'main', filename: 'train_qlora.py', language: 'python', content: sftPy, description: 'Unsloth + TRL SFTConfig trainer' },
+          { id: 'axolotl', filename: 'axolotl.yaml', language: 'yaml', content: axolotlYaml, description: 'Axolotl YAML alternative' },
+          { id: 'deps', filename: 'requirements.txt', language: 'text', content: reqs },
+          envFile,
+        ],
       };
     }
 
-    // Benchmark
-    return {
-      filename: 'eval_benchmark.py',
-      language: 'python',
-      content: `# Post-Training Benchmark & Perplexity Evaluation
+    // eval-benchmark
+    const benchPy = `"""Base vs Fine-Tuned LoRA Side-by-Side Benchmark — PromptOS MegaKit."""
+import json
+import time
+from unsloth import FastLanguageModel
 
-import torch
-from transformers import AutoModelForCausalLM, AutoTokenizer
-from datasets import load_dataset
 
-device = "cuda" if torch.cuda.is_available() else "cpu"
-model_path = "./finetuned_model_merged"
+def evaluate_model(model_path: str, prompts: list[str]) -> list[dict]:
+    model, tokenizer = FastLanguageModel.from_pretrained(model_path, load_in_4bit=True)
+    FastLanguageModel.for_inference(model)
 
-tokenizer = AutoTokenizer.from_pretrained(model_path)
-model = AutoModelForCausalLM.from_pretrained(model_path, torch_dtype=torch.bfloat16).to(device)
+    results = []
+    for prompt in prompts:
+        inputs = tokenizer([prompt], return_tensors="pt").to("cuda")
+        t0 = time.perf_counter()
+        outputs = model.generate(**inputs, max_new_tokens=256, temperature=0.1)
+        latency_ms = round((time.perf_counter() - t0) * 1000, 1)
+        decoded = tokenizer.decode(outputs[0], skip_special_tokens=True)
+        results.append({"prompt": prompt, "latency_ms": latency_ms, "response": decoded})
+    return results
 
-def run_perplexity_eval():
-    test_data = load_dataset("json", data_files="test_split.jsonl")["train"]
-    total_loss = 0
-    with torch.no_grad():
-        for item in test_data[:50]:
-            inputs = tokenizer(item["text"], return_tensors="pt").to(device)
-            outputs = model(**inputs, labels=inputs["input_ids"])
-            total_loss += outputs.loss.item()
-    ppl = torch.exp(torch.tensor(total_loss / 50))
-    print(f"Post-Fine-Tuning Perplexity: {ppl.item():.2f}")
 
 if __name__ == "__main__":
-    run_perplexity_eval()
-`
+    holdout_prompts = [
+        "Classify compliance severity for missing customer KYC record.",
+        "Return strict JSON with risk_level and remediation_steps.",
+    ]
+    report = {
+        "base_model": evaluate_model("${tcBaseModel}", holdout_prompts),
+        "finetuned_adapter": evaluate_model("./outputs/sft-lora-adapter", holdout_prompts),
+    }
+    print(json.dumps(report, indent=2))
+`;
+    return {
+      installCmd: 'pip install unsloth transformers accelerate bitsandbytes',
+      files: [
+        { id: 'main', filename: 'benchmark_adapter.py', language: 'python', content: benchPy, description: 'Holdout A/B inference benchmark' },
+        { id: 'deps', filename: 'requirements.txt', language: 'text', content: reqs },
+        envFile,
+      ],
     };
+  }, [
+    activeTab,
+    activeDatasetJsonl,
+    dsFormat,
+    dpoJsonl,
+    dpoBeta,
+    tcBaseModel,
+    tcRank,
+    tcAlpha,
+    tcLr,
+    tcEpochs,
+    tcBatchSize,
+    tcMaxSeqLen,
+  ]);
+
+  const handleSynthesizeDataset = async () => {
+    setIsSynthesizing(true);
+    const res = await generateAIContent({
+      prompt: `Generate exactly ${dsCount} unique, strictly valid JSONL lines (one JSON object per line, NO markdown code fences) for fine-tuning in the "${dsDomain}" domain using ${
+        dsFormat === 'chatml'
+          ? 'ChatML format: {"messages":[{"role":"system","content":"..."},{"role":"user","content":"..."},{"role":"assistant","content":"..."}]}'
+          : 'Alpaca format: {"instruction":"...","input":"...","output":"..."}'
+      }.`,
+      systemInstruction:
+        'Output ONLY raw valid JSONL lines. Never include markdown fences, commentary, or blank prose.',
+    });
+    const cleaned = res.text
+      .replace(/^```[a-z]*\n?/gim, '')
+      .replace(/```$/gim, '')
+      .trim();
+    setSynthesizedJsonl(cleaned);
+    setIsSynthesizing(false);
   };
 
-  const { content, filename, language } = generateOutput();
-
-  const handleCopy = () => {
-    onCopy(content, filename);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  const handleDownload = () => {
-    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const tabs = [
-    { id: 'dataset-builder', label: '📊 JSONL Dataset Builder' },
-    { id: 'dpo-pairs', label: '⚖️ DPO Preference Pairs' },
-    { id: 'training-config', label: '⚙️ LoRA YAML Config' },
-    { id: 'lora-script', label: '🚀 Unsloth Training Script' },
-    { id: 'eval-benchmark', label: '📈 Benchmark & Perplexity' },
+  const tabs: { id: FtTabType; label: string; icon: React.ReactNode }[] = [
+    { id: 'dataset-builder', label: 'SFT JSONL Dataset', icon: <Database className="w-3.5 h-3.5" /> },
+    { id: 'dpo-pairs', label: 'DPO Alignment', icon: <GitCompare className="w-3.5 h-3.5" /> },
+    { id: 'training-config', label: 'Axolotl & Hyperparams', icon: <Sliders className="w-3.5 h-3.5" /> },
+    { id: 'lora-script', label: 'Unsloth QLoRA Script', icon: <Code2 className="w-3.5 h-3.5" /> },
+    { id: 'eval-benchmark', label: 'Adapter Benchmark', icon: <Award className="w-3.5 h-3.5" /> },
   ];
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
-      <div className="mb-8">
-        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-orange-50 border border-orange-200 text-xs font-bold text-orange-700 mb-3 shadow-2xs">
-          <Cpu className="w-3.5 h-3.5 text-orange-500" />
-          <span>⚡ Fine-Tuning & Distillation Studio</span>
-        </div>
-        <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-          Supervised Fine-Tuning (SFT), DPO &{' '}
-          <span className="bg-gradient-to-r from-orange-600 via-red-500 to-rose-600 bg-clip-text text-transparent">
-            LoRA Pipeline
-          </span>
-        </h2>
-        <p className="text-xs sm:text-sm text-slate-600 mt-1 max-w-2xl">
-          Generate production-grade JSONL datasets, DPO pairs, and GPU-accelerated Unsloth training scripts.
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+      <div className="border-b border-slate-200 dark:border-slate-800 pb-5">
+        <p className="text-xs font-semibold uppercase tracking-wider text-orange-600 dark:text-orange-400">
+          Dataset Engineering & QLoRA / DPO Code Studio
+        </p>
+        <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight mt-1">
+          Fine-Tuning Studio
+        </h1>
+        <p className="text-sm text-slate-600 dark:text-slate-400 mt-1 max-w-2xl">
+          Synthesize and schema-validate ChatML/Alpaca/DPO JSONL datasets, generate Unsloth + TRL SFT/DPO Python scripts, Axolotl YAML configs, and holdout benchmarks.
         </p>
       </div>
 
-      {/* Tabs */}
-      <div className="flex items-center gap-2 mb-6 overflow-x-auto no-scrollbar pb-1">
-        {tabs.map((tab) => {
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id as FTTabType)}
-              className={`px-4 py-2.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
-                isActive
-                  ? 'bg-gradient-to-r from-orange-500 to-red-500 text-white shadow-md shadow-orange-500/20'
-                  : 'bg-white border border-slate-200 text-slate-700 hover:border-orange-300 hover:bg-orange-50/40'
-              }`}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+        {tabs.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setActiveTab(tab.id)}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 border ${
+              activeTab === tab.id
+                ? 'bg-orange-600 text-white border-orange-600'
+                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-orange-400'
+            }`}
+          >
+            {tab.icon}
+            <span>{tab.label}</span>
+          </button>
+        ))}
       </div>
 
-      {/* Main Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left Config */}
-        <div className="lg:col-span-5 space-y-4">
-          <div className="p-6 rounded-2xl bg-white border border-slate-200/90 shadow-sm space-y-4">
-            <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
-              <span className="w-6 h-6 rounded-lg bg-orange-100 text-orange-600 flex items-center justify-center text-xs font-black">
-                1
-              </span>
-              <span>Dataset & Model Configuration</span>
-            </h3>
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="lg:col-span-4 space-y-4">
+          <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-orange-500" />
+              <span>Training & Dataset Controls</span>
+            </h2>
 
             {activeTab === 'dataset-builder' && (
-              <div className="space-y-3.5">
+              <div className="space-y-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Domain Specialty</label>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Specialization Domain
+                  </label>
                   <input
                     type="text"
                     value={dsDomain}
                     onChange={(e) => setDsDomain(e.target.value)}
-                    className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-900 focus:outline-none focus:border-orange-500"
+                    className="w-full p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Target Format</label>
-                  <select
-                    value={dsFormat}
-                    onChange={(e) => setDsFormat(e.target.value)}
-                    className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-900 focus:outline-none focus:border-orange-500"
-                  >
-                    <option value="ChatML / OpenAI JSONL">ChatML / OpenAI JSONL</option>
-                    <option value="Alpaca Instruction">Alpaca Instruction Format</option>
-                    <option value="Llama 3 Header Syntax">Llama 3 Header Syntax</option>
-                  </select>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                      JSONL Schema
+                    </label>
+                    <select
+                      value={dsFormat}
+                      onChange={(e) => {
+                        setDsFormat(e.target.value as any);
+                        setSynthesizedJsonl(null);
+                      }}
+                      className="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100"
+                    >
+                      <option value="chatml">ChatML (messages)</option>
+                      <option value="alpaca">Alpaca (instruction)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                      Sample Rows
+                    </label>
+                    <input
+                      type="number"
+                      min={2}
+                      max={15}
+                      value={dsCount}
+                      onChange={(e) => setDsCount(Number(e.target.value) || 5)}
+                      className="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs tabular-nums text-slate-900 dark:text-slate-100"
+                    />
+                  </div>
                 </div>
-
                 <button
+                  type="button"
                   onClick={handleSynthesizeDataset}
-                  disabled={isSynthesizing || !dsDomain.trim()}
-                  className="w-full py-2.5 rounded-xl bg-gradient-to-r from-orange-500 to-red-500 hover:from-orange-600 hover:to-red-600 text-white text-xs font-bold shadow-md shadow-orange-500/20 flex items-center justify-center gap-2 disabled:opacity-50 transition-all cursor-pointer"
+                  disabled={isSynthesizing}
+                  className="w-full py-2 rounded-lg bg-slate-900 dark:bg-orange-600 hover:bg-slate-800 dark:hover:bg-orange-500 text-white text-xs font-medium inline-flex items-center justify-center gap-2 disabled:opacity-50"
                 >
-                  {isSynthesizing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-                  <span>{isSynthesizing ? 'Synthesizing 5 Samples with AI...' : '✨ Synthesize 5 Samples with Gemini'}</span>
+                  {isSynthesizing ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Synthesizing {dsCount} JSONL Rows...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>AI Synthesize {dsCount} Fresh Samples</span>
+                    </>
+                  )}
                 </button>
-              </div>
-            )}
-
-            {(activeTab === 'training-config' || activeTab === 'lora-script') && (
-              <div className="space-y-3.5">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Base Model Checkpoint</label>
-                  <input
-                    type="text"
-                    value={tcBaseModel}
-                    onChange={(e) => setTcBaseModel(e.target.value)}
-                    className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-900 focus:outline-none focus:border-orange-500"
-                  />
-                </div>
-                <div className="grid grid-cols-3 gap-2.5">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">LoRA Rank</label>
-                    <input
-                      type="number"
-                      value={tcRank}
-                      onChange={(e) => setTcRank(Number(e.target.value))}
-                      className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-900 focus:outline-none focus:border-orange-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">Batch Size</label>
-                    <input
-                      type="number"
-                      value={tcBatchSize}
-                      onChange={(e) => setTcBatchSize(Number(e.target.value))}
-                      className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-900 focus:outline-none focus:border-orange-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">Learning Rate</label>
-                    <input
-                      type="text"
-                      value={tcLr}
-                      onChange={(e) => setTcLr(e.target.value)}
-                      className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-900 focus:outline-none focus:border-orange-500"
-                    />
-                  </div>
-                </div>
               </div>
             )}
 
             {activeTab === 'dpo-pairs' && (
-              <div className="space-y-3.5">
+              <div className="space-y-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Preference Task</label>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Alignment Policy Focus
+                  </label>
                   <input
                     type="text"
-                    value={dpoDomain}
-                    onChange={(e) => setDpoDomain(e.target.value)}
-                    className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-900 focus:outline-none focus:border-orange-500"
+                    value={dpoTopic}
+                    onChange={(e) => setDpoTopic(e.target.value)}
+                    className="w-full p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Ranking Criteria</label>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    DPO Beta KL Penalty
+                  </label>
                   <input
-                    type="text"
-                    value={dpoCriteria}
-                    onChange={(e) => setDpoCriteria(e.target.value)}
-                    className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-900 focus:outline-none focus:border-orange-500"
+                    type="number"
+                    step={0.05}
+                    min={0.05}
+                    max={0.5}
+                    value={dpoBeta}
+                    onChange={(e) => setDpoBeta(parseFloat(e.target.value) || 0.1)}
+                    className="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs tabular-nums text-slate-900 dark:text-slate-100"
                   />
                 </div>
+              </div>
+            )}
 
-                <button
-                  onClick={handleSynthesizeDataset}
-                  disabled={isSynthesizing || !dpoDomain.trim()}
-                  className="w-full py-2.5 rounded-xl bg-gradient-to-r from-orange-500 to-red-500 hover:from-orange-600 hover:to-red-600 text-white text-xs font-bold shadow-md shadow-orange-500/20 flex items-center justify-center gap-2 disabled:opacity-50 transition-all cursor-pointer"
-                >
-                  {isSynthesizing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-                  <span>{isSynthesizing ? 'Synthesizing DPO Pairs...' : '✨ Synthesize DPO Pairs with Gemini'}</span>
-                </button>
+            {(activeTab === 'training-config' ||
+              activeTab === 'lora-script' ||
+              activeTab === 'eval-benchmark') && (
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Base Model Checkpoint
+                  </label>
+                  <select
+                    value={tcBaseModel}
+                    onChange={(e) => setTcBaseModel(e.target.value)}
+                    className="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs font-mono text-slate-900 dark:text-slate-100"
+                  >
+                    <option value="unsloth/Llama-3.3-8B-Instruct-bnb-4bit">Llama-3.3-8B-Instruct (4-bit)</option>
+                    <option value="unsloth/Qwen2.5-14B-Instruct-bnb-4bit">Qwen2.5-14B-Instruct (4-bit)</option>
+                    <option value="unsloth/gemma-3-12b-it-bnb-4bit">Gemma-3-12B-IT (4-bit)</option>
+                    <option value="unsloth/Mistral-Small-24B-Instruct-2501-bnb-4bit">Mistral-Small-24B (4-bit)</option>
+                  </select>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                      LoRA Rank (r)
+                    </label>
+                    <select
+                      value={tcRank}
+                      onChange={(e) => setTcRank(Number(e.target.value))}
+                      className="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs tabular-nums text-slate-900 dark:text-slate-100"
+                    >
+                      <option value={8}>8</option>
+                      <option value={16}>16</option>
+                      <option value={32}>32</option>
+                      <option value={64}>64</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                      LoRA Alpha
+                    </label>
+                    <input
+                      type="number"
+                      value={tcAlpha}
+                      onChange={(e) => setTcAlpha(Number(e.target.value) || 32)}
+                      className="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs tabular-nums text-slate-900 dark:text-slate-100"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                      LR
+                    </label>
+                    <input
+                      type="text"
+                      value={tcLr}
+                      onChange={(e) => setTcLr(e.target.value)}
+                      className="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs font-mono text-slate-900 dark:text-slate-100"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                      Epochs
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={10}
+                      value={tcEpochs}
+                      onChange={(e) => setTcEpochs(Number(e.target.value) || 3)}
+                      className="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs tabular-nums text-slate-900 dark:text-slate-100"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                      Batch
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={32}
+                      value={tcBatchSize}
+                      onChange={(e) => setTcBatchSize(Number(e.target.value) || 4)}
+                      className="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs tabular-nums text-slate-900 dark:text-slate-100"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Max Sequence Length
+                  </label>
+                  <select
+                    value={tcMaxSeqLen}
+                    onChange={(e) => setTcMaxSeqLen(Number(e.target.value))}
+                    className="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs tabular-nums text-slate-900 dark:text-slate-100"
+                  >
+                    <option value={2048}>2,048 tokens</option>
+                    <option value={4096}>4,096 tokens</option>
+                    <option value={8192}>8,192 tokens</option>
+                  </select>
+                </div>
               </div>
             )}
           </div>
+
+          {/* Real-Time JSONL Schema Validator Card */}
+          {jsonlValidation && (
+            <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+                  {jsonlValidation.errors.length === 0 ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+                  ) : (
+                    <AlertTriangle className="w-4 h-4 text-amber-500" />
+                  )}
+                  <span>Live JSONL Schema Validator</span>
+                </span>
+                <span className="text-xs font-mono tabular-nums text-slate-600 dark:text-slate-400">
+                  {jsonlValidation.validLines}/{jsonlValidation.totalLines} valid
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                Est. ~{jsonlValidation.estimatedTokens.toLocaleString()} tokens · Zero syntax errors required before training
+              </p>
+              {jsonlValidation.errors.length > 0 && (
+                <ul className="text-[11px] text-amber-700 dark:text-amber-300 space-y-1 list-disc pl-4 pt-1">
+                  {jsonlValidation.errors.slice(0, 4).map((err, i) => (
+                    <li key={i}>{err}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
         </div>
 
-        {/* Right Code Display */}
-        <div className="lg:col-span-7 space-y-3">
-          <div className="rounded-2xl border border-slate-800 bg-[#0c0d12] overflow-hidden shadow-xl">
-            <div className="px-4 py-3 bg-white/5 border-b border-white/10 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="w-3 h-3 rounded-full bg-red-500" />
-                <span className="w-3 h-3 rounded-full bg-amber-500" />
-                <span className="w-3 h-3 rounded-full bg-emerald-500" />
-                <span className="text-xs font-mono text-slate-400 ml-2 font-medium">{filename}</span>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={handleCopy}
-                  className="px-3 py-1.5 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold flex items-center gap-1.5 transition-all shadow-xs"
-                >
-                  {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>{copied ? 'Copied' : 'Copy'}</span>
-                </button>
-                <button
-                  onClick={handleDownload}
-                  className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center gap-1.5 transition-colors"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Download</span>
-                </button>
-              </div>
-            </div>
-
-            <div className="p-4 font-mono text-xs text-orange-200/90 leading-relaxed overflow-x-auto max-h-[480px] overflow-y-auto whitespace-pre">
-              {content}
-            </div>
-          </div>
+        <div className="lg:col-span-8">
+          <CodeOutputWorkbench
+            title={`Fine-Tuning — ${tabs.find((t) => t.id === activeTab)?.label || 'Bundle'}`}
+            framework="Unsloth / TRL / Axolotl"
+            files={bundle.files}
+            installCommand={bundle.installCmd}
+            onCopy={onCopy}
+            resetKey={`${activeTab}-${dsFormat}-${tcBaseModel}`}
+          />
         </div>
       </div>
     </div>

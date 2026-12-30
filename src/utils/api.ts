@@ -79,6 +79,156 @@ export async function generateSkillFromPrompt(
   return data as GenerateSkillResponse;
 }
 
+export interface CustomizedPromptEntry {
+  title: string;
+  workflow: string;
+  role: string;
+  difficulty: string;
+  bestModel: string;
+  variables: string[];
+  expectedOutcome: string;
+  promptBody: string;
+}
+
+export interface CustomizedKitSpec {
+  kitTitle: string;
+  executiveSummary: string;
+  brandVoiceRules: string[];
+  prompts: CustomizedPromptEntry[];
+}
+
+export interface CustomizeKitRequest {
+  niche: string;
+  role: string;
+  brandName: string;
+  targetAudience: string;
+  regionLanguage: string;
+  workflows: string[];
+  tone: string;
+  forbiddenStyle: string;
+  framework: string;
+  targetModels: string[];
+  promptCount?: number;
+}
+
+export async function generateCustomizedPromptKit(
+  request: CustomizeKitRequest
+): Promise<{ kit: CustomizedKitSpec; model: string }> {
+  const response = await fetch('/api/gemini/customize-kit', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  });
+
+  let data: any = null;
+  try {
+    data = await response.json();
+  } catch {
+    // Non-JSON response
+  }
+
+  if (!response.ok) {
+    throw new Error(data?.error || `Personalization failed (HTTP ${response.status}).`);
+  }
+  if (!data?.kit || !Array.isArray(data.kit.prompts)) {
+    throw new Error('Server returned an invalid customized kit payload.');
+  }
+
+  return data as { kit: CustomizedKitSpec; model: string };
+}
+
+export interface WeeklyDropPrompt {
+  title: string;
+  role: string;
+  difficulty: string;
+  category: string;
+  gepaPrompt: string;
+}
+
+export interface WeeklyDropSpec {
+  dropHeadline: string;
+  changelogSummary: string;
+  prompts: WeeklyDropPrompt[];
+}
+
+export async function generateWeeklyGepaDrop(request: {
+  niche: string;
+  versionLabel: string;
+  focusTheme: string;
+  weekNumber: number;
+}): Promise<{ drop: WeeklyDropSpec; model: string }> {
+  const response = await fetch('/api/gemini/weekly-gepa-drop', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  });
+
+  let data: any = null;
+  try {
+    data = await response.json();
+  } catch {
+    // Non-JSON response
+  }
+
+  if (!response.ok) {
+    throw new Error(data?.error || `Weekly drop generation failed (HTTP ${response.status}).`);
+  }
+  if (!data?.drop || !Array.isArray(data.drop.prompts)) {
+    throw new Error('Server returned an invalid weekly drop payload.');
+  }
+
+  return data as { drop: WeeklyDropSpec; model: string };
+}
+
+export type CodeUpgradeMode = 'harden' | 'convert' | 'tests' | 'custom';
+
+export interface CodeUpgradeRequest {
+  code: string;
+  language: string;
+  framework: string;
+  mode: CodeUpgradeMode;
+  targetLanguage?: string;
+  customInstruction?: string;
+  filename?: string;
+}
+
+export interface CodeUpgradeResult {
+  upgradedCode: string;
+  filename: string;
+  language: string;
+  summary: string;
+  changesMade: string[];
+  dependencies: string[];
+  envVars: string[];
+  unitTestCode: string;
+}
+
+export async function upgradeGeneratedCode(
+  request: CodeUpgradeRequest
+): Promise<{ result: CodeUpgradeResult; model: string }> {
+  const response = await fetch('/api/gemini/upgrade-code', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  });
+
+  let data: any = null;
+  try {
+    data = await response.json();
+  } catch {
+    // Non-JSON response
+  }
+
+  if (!response.ok) {
+    throw new Error(data?.error || `Code upgrade failed (HTTP ${response.status}).`);
+  }
+  if (!data?.result || typeof data.result.upgradedCode !== 'string') {
+    throw new Error('Server returned an invalid code upgrade payload.');
+  }
+
+  return data as { result: CodeUpgradeResult; model: string };
+}
+
 export async function generateAIContent(options: GenerateOptions): Promise<GenerateResult> {
   try {
     const response = await fetch('/api/gemini/generate', {

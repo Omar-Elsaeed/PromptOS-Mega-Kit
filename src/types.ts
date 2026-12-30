@@ -10,6 +10,7 @@ export type TabType =
   | 'langchain'
   | 'crewai'
   | 'evals'
+  | 'eval-lab'
   | 'finetuning'
   | 'automation'
   | 'agents'
@@ -20,18 +21,76 @@ export type TabType =
   | 'knowledge'
   | 'store'
   | 'blueprint'
-  | 'carousel';
+  | 'carousel'
+  | 'growth';
+
+export type PromptSectionId =
+  | 'code-generation'
+  | 'debugging-refactoring'
+  | 'api-design'
+  | 'database-optimization'
+  | 'cicd-pipelines'
+  | 'security-audits'
+  | 'technical-documentation'
+  | 'code-review'
+  | 'test-generation'
+  | 'deployment-devops'
+  | 'architecture-decisions'
+  | 'legacy-code-migration'
+  | 'visual-prompt-direction'
+  | 'growth-monetization'
+  | 'compliance-governance'
+  | 'ai-image-prompts'
+  | 'portrait-photography'
+  | 'copywriting-viral-content'
+  | 'agentic-automation'
+  | 'product-ux-strategy';
+
+export interface RoleDefinition {
+  id: string;
+  title: string;
+  category: string;
+  domainExpertise: string;
+  responsibilities: string[];
+  primaryNiches: string[];
+  primarySections: PromptSectionId[];
+}
+
+export interface SectionDefinition {
+  id: PromptSectionId;
+  name: string;
+  emoji: string;
+  color: string;
+  category: string;
+  description: string;
+  structure: string[];
+  contextVariables: string[];
+  outputFormat: string;
+  constraints: string[];
+  intents: string[];
+}
 
 export interface PromptItem {
   id: string;
   title: string;
+  category?: string;
   niche: string;
   role: string;
+  roleId?: string;
+  roleDomain?: string;
+  roleResponsibilities?: string[];
+  section?: PromptSectionId;
+  sectionName?: string;
   difficulty: DifficultyLevel;
   framework: FrameworkType;
   downloads: number;
   price: number;
   icon: string;
+  batchNumber?: number;
+  contextVariables?: string[];
+  outputFormatSpec?: string;
+  constraints?: string[];
+  tags?: string[];
   gepa?: string;
   fable?: string;
   gepaplus?: string;

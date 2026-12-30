@@ -25,7 +25,8 @@ import {
   Compass,
   Sliders,
   Share2,
-  Smartphone
+  Smartphone,
+  TrendingUp
 } from 'lucide-react';
 import { TabType } from '../types';
 
@@ -58,8 +59,8 @@ const TAB_METADATA: Record<TabType, TabMeta> = {
     categoryIcon: Wand2,
     label: 'Prompts Vault',
     icon: BookOpen,
-    badge: '105K',
-    subCategoryDefault: '210 Industry Niches'
+    badge: '150K',
+    subCategoryDefault: '300 Niches · 20 Sections · 2,400+ Roles'
   },
   builder: {
     categoryId: 'synthesis',
@@ -129,6 +130,15 @@ const TAB_METADATA: Record<TabType, TabMeta> = {
     icon: Scale,
     badge: 'LIVE',
     subCategoryDefault: 'Concurrent LLM Benchmark'
+  },
+  'eval-lab': {
+    categoryId: 'reasoning',
+    categoryLabel: 'AI Arena & Evals',
+    categoryIcon: Scale,
+    label: 'LLM Evaluation Lab',
+    icon: FlaskConical,
+    badge: 'LAB',
+    subCategoryDefault: 'Quality · Fact-Check · Pairwise · Robustness · Datasets'
   },
   evals: {
     categoryId: 'reasoning',
@@ -201,6 +211,15 @@ const TAB_METADATA: Record<TabType, TabMeta> = {
     label: 'Viral Carousels',
     icon: Smartphone,
     subCategoryDefault: '1080×1080 Slide Designer'
+  },
+  growth: {
+    categoryId: 'ecosystem',
+    categoryLabel: 'Ecosystem & Ops',
+    categoryIcon: Globe,
+    label: '3-Path Growth Engine',
+    icon: TrendingUp,
+    badge: '$50K',
+    subCategoryDefault: 'AI Customizer · Weekly Drops · 6+ Platforms'
   }
 };
 
@@ -218,12 +237,14 @@ const SIBLING_TABS: Record<string, { id: TabType; label: string }[]> = {
     { id: 'skills', label: 'Claude Skills' }
   ],
   reasoning: [
+    { id: 'eval-lab', label: 'LLM Evaluation Lab' },
     { id: 'compare', label: 'Model Arena' },
     { id: 'evals', label: 'Evals & Metrics' },
     { id: 'finetuning', label: 'Fine-Tuning Studio' },
     { id: 'playground', label: 'Agent Playground' }
   ],
   ecosystem: [
+    { id: 'growth', label: '3-Path Growth Engine' },
     { id: 'automation', label: 'Automations' },
     { id: 'community', label: 'Community Hub' },
     { id: 'knowledge', label: 'Knowledge Portal' },

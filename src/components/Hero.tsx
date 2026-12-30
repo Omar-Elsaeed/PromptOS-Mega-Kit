@@ -5,10 +5,11 @@ interface HeroProps {
   onQuickStart: () => void;
   onExploreFable5: () => void;
   onOpenTour?: () => void;
+  onOpenGrowth?: () => void;
   onSelectNiche?: (niche: string) => void;
 }
 
-export const Hero: React.FC<HeroProps> = ({ onQuickStart, onExploreFable5, onOpenTour, onSelectNiche }) => {
+export const Hero: React.FC<HeroProps> = ({ onQuickStart, onExploreFable5, onOpenTour, onOpenGrowth, onSelectNiche }) => {
   const fableBlocks = [
     { num: '①', name: 'Task' },
     { num: '②', name: 'Context' },
@@ -24,12 +25,20 @@ export const Hero: React.FC<HeroProps> = ({ onQuickStart, onExploreFable5, onOpe
   ];
 
   const expansionNiches = [
-    { id: 205, name: 'Autonomous AI AgentOps', icon: '🤖', badge: 'Swarm Ops' },
-    { id: 206, name: 'Spatial Computing & VisionOS', icon: '🥽', badge: 'VisionOS' },
-    { id: 207, name: 'Generative Video & Synthetic Media', icon: '🎬', badge: 'NeRFs & Splatting' },
-    { id: 208, name: 'Fractional AI CGO & RevOps', icon: '📈', badge: 'RevOps' },
-    { id: 209, name: 'Longevity & Precision Medicine', icon: '🧬', badge: 'Healthspan' },
-    { id: 210, name: 'Circular Economy & Carbon Accounting', icon: '🌱', badge: 'ESG & CSRD' }
+    { id: 211, name: 'AI Image Generation', icon: '🎨', badge: 'AI Image Gen' },
+    { id: 212, name: 'Portrait Art & Photorealism', icon: '🖼️', badge: 'Portrait Art' },
+    { id: 32, name: 'Fintech', icon: '💳', badge: 'Fintech' },
+    { id: 34, name: 'HealthTech', icon: '🏥', badge: 'HealthTech' },
+    { id: 33, name: 'EdTech', icon: '🎓', badge: 'EdTech' },
+    { id: 10, name: 'E-Commerce', icon: '🛒', badge: 'E-Commerce' },
+    { id: 72, name: 'Gaming', icon: '🎮', badge: 'Gaming' },
+    { id: 213, name: 'AI/ML Tooling & LLMOps', icon: '🧠', badge: 'AI/ML & LLMOps' },
+    { id: 24, name: 'Cybersecurity', icon: '🛡️', badge: 'Cybersecurity' },
+    { id: 101, name: 'IoT', icon: '📡', badge: 'IoT & Edge' },
+    { id: 35, name: 'PropTech', icon: '🏙️', badge: 'PropTech' },
+    { id: 37, name: 'LegalTech', icon: '⚖️', badge: 'LegalTech' },
+    { id: 215, name: 'Green Tech & Climate Engineering', icon: '🌿', badge: 'Green Tech' },
+    { id: 214, name: 'Creator-Economy Tooling', icon: '🚀', badge: 'Creator Economy' }
   ];
 
   return (
@@ -42,12 +51,12 @@ export const Hero: React.FC<HeroProps> = ({ onQuickStart, onExploreFable5, onOpe
         <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white border border-orange-200/80 shadow-xs text-xs font-bold text-orange-700 mb-6">
           <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse"></span>
           <Flame className="w-3.5 h-3.5 text-orange-500 fill-orange-500/20" />
-          <span>Ultra-Modern Edition · 105K Prompts · 210 Niches · 4 Production Frameworks</span>
+          <span>150K Enterprise Edition · 300 Niches · 20 Sections · 2,400+ Roles</span>
         </div>
 
         {/* Main Heading */}
         <h1 className="text-3xl sm:text-5xl lg:text-6xl font-black tracking-tight text-slate-900 leading-[1.1] mb-5">
-          105,000{' '}
+          150,000{' '}
           <span className="bg-gradient-to-r from-orange-600 via-red-500 to-rose-600 bg-clip-text text-transparent">
             Expert AI Prompts
           </span>
@@ -56,7 +65,7 @@ export const Hero: React.FC<HeroProps> = ({ onQuickStart, onExploreFable5, onOpe
 
         {/* Subtitle */}
         <p className="text-sm sm:text-base text-slate-600 max-w-2xl mx-auto leading-relaxed mb-8 font-normal">
-          Enterprise prompt engineering across 210 niches, 2,788 expert roles, and 4 production frameworks:{' '}
+          Zero-duplicate enterprise prompt engineering across 300 specialized niches, 20 structured sections, 2,400+ niche-native specialist roles (8–10 per niche), and 4 production frameworks:{' '}
           <strong className="text-slate-900 font-bold">9-Step Cognitive Mediation</strong>,{' '}
           <strong className="text-slate-900 font-bold">GEPA 6-Block</strong>,{' '}
           <strong className="text-slate-900 font-bold">Ruben Hassid Fable 5 (11-Block)</strong>, and{' '}
@@ -79,6 +88,15 @@ export const Hero: React.FC<HeroProps> = ({ onQuickStart, onExploreFable5, onOpe
           >
             Explore Fable 5 Anatomy
           </button>
+          {onOpenGrowth && (
+            <button
+              onClick={onOpenGrowth}
+              className="px-5 py-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm shadow-xs transition-all flex items-center gap-2 cursor-pointer"
+            >
+              <span>3-Path $50K Growth Engine</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          )}
           {onOpenTour && (
             <button
               onClick={onOpenTour}
@@ -94,17 +112,17 @@ export const Hero: React.FC<HeroProps> = ({ onQuickStart, onExploreFable5, onOpe
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 max-w-3xl mx-auto p-3 rounded-2xl bg-white border border-orange-200/60 shadow-lg shadow-orange-500/5 mb-8">
           <div className="bg-orange-50/40 p-3.5 rounded-xl border border-orange-100 text-center relative group">
             <div className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight flex items-center justify-center gap-1.5">
-              <span>105,000</span>
+              <span>150,000</span>
             </div>
             <div className="text-[10px] text-slate-500 uppercase tracking-widest font-extrabold mt-1">
-              Prompts
+              Unique Prompts
             </div>
           </div>
           <div className="bg-orange-50/40 p-3.5 rounded-xl border border-orange-100 text-center relative group">
             <div className="text-2xl sm:text-3xl font-black text-orange-600 tracking-tight flex items-center justify-center gap-1.5">
-              <span>210</span>
+              <span>300</span>
               <span className="text-[10px] font-black px-1.5 py-0.5 bg-gradient-to-r from-orange-600 to-red-600 text-white rounded-full tracking-normal uppercase">
-                +6 NEW
+                +50 NEW
               </span>
             </div>
             <div className="text-[10px] text-orange-700/80 uppercase tracking-widest font-extrabold mt-1">
@@ -113,34 +131,34 @@ export const Hero: React.FC<HeroProps> = ({ onQuickStart, onExploreFable5, onOpe
           </div>
           <div className="bg-orange-50/40 p-3.5 rounded-xl border border-orange-100 text-center">
             <div className="text-2xl sm:text-3xl font-black text-red-600 tracking-tight">
-              4
+              20
             </div>
             <div className="text-[10px] text-red-700/80 uppercase tracking-widest font-extrabold mt-1">
-              Frameworks
+              Sections
             </div>
           </div>
           <div className="bg-orange-50/40 p-3.5 rounded-xl border border-orange-100 text-center">
             <div className="text-2xl sm:text-3xl font-black text-rose-600 tracking-tight">
-              16
+              2,400+
             </div>
             <div className="text-[10px] text-rose-700/80 uppercase tracking-widest font-extrabold mt-1">
-              AI Tools
+              Specialist Roles
             </div>
           </div>
         </div>
 
-        {/* 6 New High-Ticket Niches Quick Jump Pill Bar */}
+        {/* New Underserved Niches Quick Jump Pill Bar */}
         <div className="mb-7 p-3 rounded-2xl bg-gradient-to-r from-orange-500/10 via-amber-500/5 to-rose-500/10 border border-orange-200/70 text-left">
           <div className="flex items-center justify-between mb-2 px-1 flex-wrap gap-2">
             <span className="text-[11px] font-black uppercase tracking-wider text-orange-900 flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-orange-600 animate-ping" />
-              ✨ Newly Added Enterprise Niches (IDs 205–210 · 48 Complete Role Cards):
+              ✨ 150K Expansion — Underserved Verticals & New Niches (300 Total):
             </span>
             <span className="text-[10px] text-orange-700 font-semibold">
-              Includes 4 Frameworks + Deep Modules + Global Appendix
+              500 Prompts/Niche · 20 Structured Sections · 8–10 Specialist Roles/Niche
             </span>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2">
             {expansionNiches.map((n) => (
               <button
                 key={n.id}

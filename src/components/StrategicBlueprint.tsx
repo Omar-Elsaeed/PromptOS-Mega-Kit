@@ -4,13 +4,14 @@ import { generateAIContent } from '../utils/api';
 
 interface StrategicBlueprintProps {
   onCopy: (text: string, title: string) => void;
+  onOpenGrowth?: () => void;
 }
 
 const STRATEGY_1_PLAN = `# STRATEGY 1: MICRO-NICHE DIGITAL PACKS ($3,900 - $7,500 / MO)
 Target Market: Solopreneurs, Fractional Executives, Specialists
 
 1. PACKAGING METHODOLOGY
-• Slice the 105,000 vault into hyper-targeted packs:
+• Slice the 150,000 vault into hyper-targeted packs:
   - "500 High-Converting Prompts for Real Estate Wholesalers"
   - "750 B2B Outbound Cold Outreach & Follow-up Blueprints"
   - "1,200 DevOps Incident Response & SRE Prompts"
@@ -72,7 +73,7 @@ Target Market: AI Engineers, Prompt Engineers, Digital Agencies
 • Monthly fine-tuning dataset releases for emerging open-source models (Llama 3.3, DeepSeek R1)
 • Private Discord/Slack community with weekly office hours`;
 
-export const StrategicBlueprint: React.FC<StrategicBlueprintProps> = ({ onCopy }) => {
+export const StrategicBlueprint: React.FC<StrategicBlueprintProps> = ({ onCopy, onOpenGrowth }) => {
   const [activeTab, setActiveTab] = useState<'monetization' | 'sales-copy' | 'pricing-calculator' | 'ai-custom'>('monetization');
   const [copied, setCopied] = useState<string | null>(null);
 
@@ -92,11 +93,11 @@ export const StrategicBlueprint: React.FC<StrategicBlueprintProps> = ({ onCopy }
   const salesCopyKits = [
     {
       platform: 'Gumroad / LemonSqueezy Product Landing Page',
-      headline: 'The Ultimate 105,000 AI Prompt Engineering Vault for Builders & Founders',
+      headline: 'The Ultimate 150,000 AI Prompt Engineering Vault for Builders & Founders',
       body: `Stop wasting hours tweaking ChatGPT prompts that hallucinate and give fluff.
 
 Get instant lifetime access to the enterprise-grade prompt vault:
-✦ 105,000 Tested Prompts across 210 specialized business niches
+✦ 150,000 Tested Prompts across 300 specialized business niches, 20 structured sections & 2,400+ specialist roles
 ✦ 4 Elite Production Frameworks: 9-Step Cognitive Mediation, Ruben Hassid Fable 5 (11-block), GEPA 6-block & GEPA⁺ Unified
 ✦ 18 Production Automations (n8n, Make & Zapier JSON workflows)
 ✦ 12 Autonomous Agent Blueprints with deterministic retry contracts
@@ -106,11 +107,11 @@ Commercial rights included. Free updates forever.`
     },
     {
       platform: 'AppSumo / ProductHunt Launch Pitch',
-      headline: '105,000 Precision AI Prompts + Agentic Architecture Suite (Lifetime Access)',
+      headline: '150,000 Precision AI Prompts + Agentic Architecture Suite (Lifetime Access)',
       body: `Transform generic AI outputs into high-precision, executive deliverables.
 
 Features Included:
-- 210 Niches & 2,788 Expert Personas
+- 300 Niches, 20 Organizational Sections & 2,400+ Specialist Roles
 - Full 4 Production Frameworks (9-Step, Fable 5, GEPA, GEPA⁺)
 - LangChain, LangGraph & CrewAI Python Code Generators
 - DeepEval / Promptfoo Automated Evaluation Suites
@@ -157,20 +158,33 @@ Include:
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8">
       {/* Header */}
-      <div className="mb-8">
-        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-orange-50 border border-orange-200 text-xs font-bold text-orange-700 mb-3 shadow-2xs">
-          <Flame className="w-3.5 h-3.5 text-orange-500 fill-orange-500/20" />
-          <span>📈 Monetization & Strategic Execution Blueprint</span>
+      <div className="mb-8 flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <div>
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-orange-50 border border-orange-200 text-xs font-bold text-orange-700 mb-3 shadow-2xs">
+            <Flame className="w-3.5 h-3.5 text-orange-500 fill-orange-500/20" />
+            <span>📈 Monetization & Strategic Execution Blueprint</span>
+          </div>
+          <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
+            3 Proven Paths to $50,000/Year with{' '}
+            <span className="bg-gradient-to-r from-orange-600 via-red-500 to-rose-600 bg-clip-text text-transparent">
+              AI Prompt Products
+            </span>
+          </h2>
+          <p className="text-xs sm:text-sm text-slate-600 mt-1 max-w-2xl">
+            Operational blueprints, revenue calculators, sales copy kits, and live AI monetization generator.
+          </p>
         </div>
-        <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-          3 Proven Paths to $50,000/Year with{' '}
-          <span className="bg-gradient-to-r from-orange-600 via-red-500 to-rose-600 bg-clip-text text-transparent">
-            AI Prompt Products
-          </span>
-        </h2>
-        <p className="text-xs sm:text-sm text-slate-600 mt-1 max-w-2xl">
-          Operational blueprints, revenue calculators, sales copy kits, and live AI monetization generator.
-        </p>
+
+        {onOpenGrowth && (
+          <button
+            type="button"
+            onClick={onOpenGrowth}
+            className="self-start md:self-auto px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-2 shadow-sm transition-colors cursor-pointer shrink-0"
+          >
+            <TrendingUp className="w-4 h-4 text-emerald-400" />
+            <span>Launch Live 3-Path Growth Engine</span>
+          </button>
+        )}
       </div>
 
       {/* Tabs */}
@@ -225,7 +239,7 @@ Include:
               <div className="text-xs font-bold text-orange-600 uppercase tracking-wider mb-2">Strategy 01</div>
               <h3 className="text-lg font-black text-slate-900 mb-2">Micro-Niche Digital Packs</h3>
               <p className="text-xs text-slate-600 leading-relaxed mb-4">
-                Slice the 105,000 vault into hyper-targeted packs (e.g. "500 Prompts for Real Estate Investors", "800 Prompts for Fractional CMOs").
+                Slice the 150,000 vault into hyper-targeted packs (e.g. "500 Prompts for Real Estate Investors", "800 Prompts for Fractional CMOs").
               </p>
               <div className="p-3 rounded-xl bg-orange-50/60 border border-orange-200/60 text-xs text-slate-700 space-y-1">
                 <div><strong>Price Point:</strong> $29 - $49 one-time</div>
