@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useRef, useEffect, lazy, Suspense } from 'react';
 import {
   Search,
   ChevronLeft,
@@ -30,17 +30,15 @@ import {
   Share2,
   FileText,
   Edit3,
-  RotateCcw
+  RotateCcw,
+  FlaskConical,
+  Loader2
 } from 'lucide-react';
 import { PromptItem, DifficultyLevel, FrameworkType } from '../types';
 import { NICHES_LIST, getNicheMeta } from '../data/niches';
-import { VIBE_AGENTS_CONFIG } from '../data/templates';
-import { BatchExportModal } from './BatchExportModal';
-import { EnterpriseAppendixModal } from './EnterpriseAppendixModal';
-import { MasterIndexModal } from './MasterIndexModal';
+import { VIBE_AGENTS_CONFIG } from '../data/vibeAgents';
 import { ComplexityBadge, getComplexityMeta } from './ComplexityBadge';
-import { PromptToSkillPayload } from './ClaudeSkillStudio';
-import { CURATED_150K_FLAGSHIP_PROMPTS } from '../data/curatedNewPrompts150k';
+import type { PromptToSkillPayload } from './ClaudeSkillStudio';
 import { NEW_50_NICHES } from '../data/nicheCatalog300';
 import {
   TOTAL_PROMPTS_150K,
@@ -48,17 +46,19 @@ import {
   PROMPT_SECTIONS,
   UNDERSERVED_NICHES_14,
 } from '../data/libraryExpansion150k';
-import {
-  EXPANSION_NICHES,
-  ALL_EXPANSION_CARDS,
-  ExpandedRolePromptCard
-} from '../data/nichesExpansion';
-import {
-  generatePromptExport,
-  triggerFileDownload,
-  resolveFrameworkPromptText,
-  ExportFormat
-} from '../utils/promptExporters';
+import type { ExpandedRolePromptCard } from '../data/nichesExpansion';
+
+const BatchExportModal = lazy(() =>
+  import('./BatchExportModal').then((m) => ({ default: m.BatchExportModal }))
+);
+const EnterpriseAppendixModal = lazy(() =>
+  import('./EnterpriseAppendixModal').then((m) => ({ default: m.EnterpriseAppendixModal }))
+);
+const MasterIndexModal = lazy(() =>
+  import('./MasterIndexModal').then((m) => ({ default: m.MasterIndexModal }))
+);
+import { resolveFrameworkPromptText } from '../utils/promptResolver';
+import type { ExportFormat } from '../utils/promptExporters';
 import {
   getPromptByIndex,
   getSkillsForNiche
@@ -77,8 +77,12 @@ interface PromptLibraryProps {
   searchQuery?: string;
   onSearchChange?: (query: string) => void;
   onNavigateToFineTuning?: () => void;
+  onEvaluateInLab?: (prompt: PromptItem, promptText: string) => void;
   selectedNiche?: string;
   onSelectNiche?: (niche: string) => void;
+  focusPromptId?: string | null;
+  onConsumeFocusPrompt?: () => void;
+  language?: 'en' | 'ar';
 }
 
 const ITEMS_PER_PAGE = 30;
@@ -97,9 +101,14 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
   searchQuery: externalSearchQuery,
   onSearchChange,
   onNavigateToFineTuning,
+  onEvaluateInLab,
   selectedNiche: externalSelectedNiche,
   onSelectNiche,
+  focusPromptId,
+  onConsumeFocusPrompt,
+  language = 'en',
 }) => {
+  const isAr = language === 'ar';
   const [internalSearchQuery, setInternalSearchQuery] = useState('');
   const searchQuery = externalSearchQuery !== undefined ? externalSearchQuery : internalSearchQuery;
 
@@ -150,6 +159,42 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
   const [isMasterIndexOpen, setIsMasterIndexOpen] = useState(false);
   const [deepModuleTab, setDeepModuleTab] = useState<Record<string, 'plan' | 'mistakes' | 'pricing' | 'pillars'>>({});
   const [expandedPillarIdx, setExpandedPillarIdx] = useState<Record<string, number | null>>({});
+  const [promptVariables, setPromptVariables] = useState<Record<string, Record<string, string>>>({});
+
+  const extractVariables = (text: string): string[] => {
+    const matches = new Set<string>();
+    const regex = /\[([A-Za-z][A-Za-z0-9 _/-]{1,36})\]|\{\{([A-Za-z][A-Za-z0-9 _/-]{1,36})\}\}/g;
+    let m: RegExpExecArray | null;
+    while ((m = regex.exec(text)) !== null) {
+      const token = (m[1] || m[2] || '').trim();
+      if (token && !/^(BLOCK|STEP|PHASE|SECTION|NOTE|OPTIONAL)/i.test(token)) {
+        matches.add(token);
+      }
+      if (matches.size >= 6) break;
+    }
+    return Array.from(matches);
+  };
+
+  const applyVariables = (promptId: string, text: string): string => {
+    const vals = promptVariables[promptId];
+    if (!vals) return text;
+    let out = text;
+    (Object.entries(vals) as Array<[string, string]>).forEach(([key, val]) => {
+      if (!val || !val.trim()) return;
+      const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      out = out.replace(new RegExp(`\\[${escaped}\\]|\\{\\{${escaped}\\}\\}`, 'g'), val);
+    });
+    return out;
+  };
+
+  // Auto-expand focused prompt when opened from Hero Resume Strip or Command Palette
+  useEffect(() => {
+    if (focusPromptId) {
+      setExpandedCardId(focusPromptId);
+      setActiveFwTab((prev) => ({ ...prev, [focusPromptId]: prev[focusPromptId] || 'gepa' }));
+      onConsumeFocusPrompt?.();
+    }
+  }, [focusPromptId, onConsumeFocusPrompt]);
 
   // Reset page & role filter when search or niche changes externally
   useEffect(() => {
@@ -157,36 +202,91 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
     setSelectedRole('all');
   }, [externalSearchQuery, externalSelectedNiche]);
 
-  // Convert the 48 expansion cards into rich PromptItem objects
-  const expansionPromptItems = useMemo<PromptItem[]>(() => {
-    return ALL_EXPANSION_CARDS.map((card) => {
-      const iconMap: Record<number, string> = {
-        205: '🤖',
-        206: '🥽',
-        207: '🎬',
-        208: '📈',
-        209: '🧬',
-        210: '🌱'
-      };
-      return {
-        id: card.cardId,
-        title: card.title,
-        niche: card.nicheTag,
-        role: card.roleTag,
-        difficulty: card.difficulty,
-        framework: 'GEPA⁺ Unified' as FrameworkType,
-        downloads: 8800 + (card.nicheId * 31) % 950,
-        price: 47,
-        icon: iconMap[card.nicheId] || '✦',
-        gepa: card.frameworks.gepa6Block,
-        fable: card.frameworks.rubenFales5,
-        gepaplus: card.frameworks.gepaPlus,
-        ninestep: card.frameworks.nineStep,
-        prompt: card.frameworks.gepaPlus,
-        expansionCard: card
-      };
-    });
+  // Lazily load the ~70 KB curated flagship prompts right after mount so initial chunk stays slim
+  const [curatedFlagships, setCuratedFlagships] = useState<PromptItem[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    import('../data/curatedNewPrompts150k')
+      .then((mod) => {
+        if (!cancelled) setCuratedFlagships(mod.CURATED_150K_FLAGSHIP_PROMPTS);
+      })
+      .catch((err) => {
+        console.error('Failed to load curated flagship prompts:', err);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
+
+  // Lazily load the ~1.47 MB nichesExpansion dataset only when the user visits Enterprise Expansion niches
+  const [loadedExpansionCards, setLoadedExpansionCards] = useState<ExpandedRolePromptCard[] | null>(null);
+  const [isLoadingExpansion, setIsLoadingExpansion] = useState(false);
+  const [expansionLoadError, setExpansionLoadError] = useState<string | null>(null);
+
+  const isExpansionNicheRequested =
+    selectedNiche === 'expansion' ||
+    [
+      'autonomous ai',
+      'spatial computing',
+      'generative video',
+      'fractional ai',
+      'longevity',
+      'circular economy',
+    ].some((k) => selectedNiche.toLowerCase().includes(k));
+
+  useEffect(() => {
+    if (!isExpansionNicheRequested || loadedExpansionCards !== null) return;
+    let cancelled = false;
+    setIsLoadingExpansion(true);
+    setExpansionLoadError(null);
+    import('../data/nichesExpansion')
+      .then((mod) => {
+        if (!cancelled) {
+          setLoadedExpansionCards(mod.ALL_EXPANSION_CARDS);
+          setIsLoadingExpansion(false);
+        }
+      })
+      .catch((err) => {
+        console.error('Failed to load expansion prompts:', err);
+        if (!cancelled) {
+          setExpansionLoadError('Could not load enterprise expansion blueprints. Please try again.');
+          setIsLoadingExpansion(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isExpansionNicheRequested, loadedExpansionCards]);
+
+  // Convert loaded expansion cards into rich PromptItem objects
+  const expansionPromptItems = useMemo<PromptItem[]>(() => {
+    if (!loadedExpansionCards || loadedExpansionCards.length === 0) return [];
+    const iconMap: Record<number, string> = {
+      205: '🤖',
+      206: '🥽',
+      207: '🎬',
+      208: '📈',
+      209: '🧬',
+      210: '🌱',
+    };
+    return loadedExpansionCards.map((card) => ({
+      id: card.cardId,
+      title: card.title,
+      niche: card.nicheTag,
+      role: card.roleTag,
+      difficulty: card.difficulty,
+      framework: 'GEPA⁺ Unified' as FrameworkType,
+      downloads: 8800 + ((card.nicheId * 31) % 950),
+      price: 47,
+      icon: iconMap[card.nicheId] || '✦',
+      gepa: card.frameworks.gepa6Block,
+      fable: card.frameworks.rubenFales5,
+      gepaplus: card.frameworks.gepaPlus,
+      ninestep: card.frameworks.nineStep,
+      prompt: card.frameworks.gepaPlus,
+      expansionCard: card,
+    }));
+  }, [loadedExpansionCards]);
 
   // Batch Export selection state
   const [selectedPromptMap, setSelectedPromptMap] = useState<Record<string, PromptItem>>({});
@@ -208,10 +308,11 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
 
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
-  // Keyboard shortcut Ctrl+K for search
+  // Keyboard shortcut '/' for focusing library search (Cmd/Ctrl+K is reserved for global Command Palette)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (e.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(tag || '')) {
         e.preventDefault();
         document.getElementById('library-search-input')?.focus();
       }
@@ -280,7 +381,7 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
     }
 
     // Prepend hand-crafted 150K flagship prompts (authentic AI Image Gen, Portrait Art, Fintech, HealthTech, Cybersecurity, LegalTech, etc.)
-    const matchingFlagships = CURATED_150K_FLAGSHIP_PROMPTS.filter((p) => {
+    const matchingFlagships = curatedFlagships.filter((p) => {
       if (selectedNiche === 'underserved') {
         if (!UNDERSERVED_NICHES_14.includes(p.niche)) return false;
       } else if (selectedNiche === 'new50') {
@@ -424,7 +525,8 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
     sortBy,
     showSavedOnly,
     isFavorite,
-    expansionPromptItems
+    expansionPromptItems,
+    curatedFlagships
   ]);
 
   // Specialist roles available for the currently selected niche (8–10 roles per niche)
@@ -545,7 +647,7 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
 
   const handleCopyPrompt = (prompt: PromptItem, format: 'gepa' | 'fable5' | 'gepaplus' | 'ninestep') => {
     const effective = getEffectivePrompt(prompt);
-    const text = resolveFrameworkPromptText(effective, format);
+    const text = applyVariables(prompt.id, resolveFrameworkPromptText(effective, format));
     const withNotes = effective.customNotes
       ? `${text}\n\n# Custom Context & Instructions\n${effective.customNotes}`
       : text;
@@ -555,7 +657,7 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  const handleCopyAsMarkdown = (
+  const handleCopyAsMarkdown = async (
     promptsToExport: PromptItem[],
     frameworkFilter: 'all' | 'gepa' | 'fable5' | 'gepaplus' | 'ninestep',
     label?: string,
@@ -565,6 +667,7 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
     const effectiveList = promptsToExport.map(getEffectivePrompt);
     effectiveList.forEach(p => onAddToHistory(p));
 
+    const { generatePromptExport } = await import('../utils/promptExporters');
     const result = generatePromptExport(effectiveList, {
       format: 'markdown_playgrounds',
       framework: frameworkFilter,
@@ -587,13 +690,14 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
     }
   };
 
-  const handleQuickExportPrompt = (
+  const handleQuickExportPrompt = async (
     prompt: PromptItem,
     exportFormat: ExportFormat,
     frameworkTab?: 'gepa' | 'fable5' | 'gepaplus' | 'ninestep'
   ) => {
     const effective = getEffectivePrompt(prompt);
     onAddToHistory(effective);
+    const { generatePromptExport, triggerFileDownload } = await import('../utils/promptExporters');
     const result = generatePromptExport([effective], {
       format: exportFormat,
       framework: frameworkTab || 'ninestep',
@@ -604,7 +708,7 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
   };
 
   const handleExportPrompt = (prompt: PromptItem, frameworkTab?: 'gepa' | 'fable5' | 'gepaplus' | 'ninestep') => {
-    handleQuickExportPrompt(prompt, 'yaml_local', frameworkTab);
+    void handleQuickExportPrompt(prompt, 'yaml_local', frameworkTab);
   };
 
   // Toggle selection for a single prompt
@@ -668,24 +772,29 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
     showSavedOnly;
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+    <div id="prompt-library-grid" className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
       {/* Search & Action Controls Bar */}
-      <div className="flex flex-col md:flex-row items-stretch md:items-center gap-3 mb-4">
+      <div className="flex flex-col md:flex-row items-stretch md:items-center gap-3 mb-3">
         {/* Search Field */}
         <div className="relative flex-1">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-orange-500" />
+          <Search className="absolute start-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 pointer-events-none" />
           <input
             id="library-search-input"
             type="text"
             value={searchQuery}
             onChange={(e) => { setSearchQuery(e.target.value); setCurrentPage(1); }}
-            placeholder="Search 150,000 prompts by title, role, section, or niche... (Ctrl+K)"
-            className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition-all shadow-xs"
+            placeholder={
+              isAr
+                ? 'ابحث في 150,000 مطالبة بالعنوان أو الدور أو القسم أو القطاع... (اضغط /)'
+                : 'Search 150,000 prompts by title, role, section, or vertical... (Press /)'
+            }
+            className="w-full ps-10 pe-10 py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#171514] text-sm text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#E85D26]/20 focus:border-[#E85D26] transition-colors"
           />
           {searchQuery && (
             <button
               onClick={() => setSearchQuery('')}
-              className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-0.5"
+              className="absolute end-3.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 p-0.5 cursor-pointer"
+              aria-label={isAr ? 'مسح البحث' : 'Clear search'}
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -698,21 +807,21 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
             <select
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as any)}
-              className="appearance-none pl-3.5 pr-8 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 focus:outline-none focus:border-orange-500 cursor-pointer shadow-xs hover:border-orange-300"
+              className="appearance-none ps-3 pe-8 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#171514] text-xs font-semibold text-zinc-700 dark:text-zinc-200 focus:outline-none focus:border-[#E85D26] cursor-pointer hover:border-zinc-300 dark:hover:border-zinc-700"
             >
-              <option value="default">Sort: Default</option>
-              <option value="downloads">Most Downloads</option>
-              <option value="price-asc">Price: Low to High</option>
-              <option value="price-desc">Price: High to Low</option>
+              <option value="default">{isAr ? 'الترتيب: الافتراضي' : 'Sort: Default'}</option>
+              <option value="downloads">{isAr ? 'الأكثر تحميلاً' : 'Most Downloads'}</option>
+              <option value="price-asc">{isAr ? 'السعر: من الأقل للأعلى' : 'Price: Low to High'}</option>
+              <option value="price-desc">{isAr ? 'السعر: من الأعلى للأقل' : 'Price: High to Low'}</option>
             </select>
-            <ArrowUpDown className="absolute right-3 top-1/2 -translate-y-1/2 w-3 h-3 text-slate-400 pointer-events-none" />
+            <ArrowUpDown className="absolute end-3 top-1/2 -translate-y-1/2 w-3 h-3 text-zinc-400 pointer-events-none" />
           </div>
 
           {/* Section filter (20 Organizational Sections) */}
           <select
             value={selectedSection}
             onChange={(e) => { setSelectedSection(e.target.value); setCurrentPage(1); }}
-            className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 focus:outline-none focus:border-orange-500 cursor-pointer shadow-xs hover:border-orange-300"
+            className="px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#171514] text-xs font-semibold text-zinc-700 dark:text-zinc-200 focus:outline-none focus:border-[#E85D26] cursor-pointer hover:border-zinc-300 dark:hover:border-zinc-700 max-w-full"
             title="Filter by organizational section"
           >
             <option value="all">All 20 Sections</option>
@@ -727,7 +836,7 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
           <select
             value={selectedFramework}
             onChange={(e) => { setSelectedFramework(e.target.value); setCurrentPage(1); }}
-            className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 focus:outline-none focus:border-orange-500 cursor-pointer shadow-xs hover:border-orange-300"
+            className="px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#171514] text-xs font-semibold text-zinc-700 dark:text-zinc-200 focus:outline-none focus:border-[#E85D26] cursor-pointer hover:border-zinc-300 dark:hover:border-zinc-700"
           >
             <option value="all">All Frameworks</option>
             <option value="9-Step Cognitive Mediation">🧠 9-Step Mediation</option>
@@ -740,7 +849,7 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
           <select
             value={selectedDifficulty}
             onChange={(e) => { setSelectedDifficulty(e.target.value); setCurrentPage(1); }}
-            className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 focus:outline-none focus:border-orange-500 cursor-pointer shadow-xs hover:border-orange-300"
+            className="px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#171514] text-xs font-semibold text-zinc-700 dark:text-zinc-200 focus:outline-none focus:border-[#E85D26] cursor-pointer hover:border-zinc-300 dark:hover:border-zinc-700"
             title="Filter prompts by complexity depth"
           >
             <option value="all">All Complexities</option>
@@ -752,24 +861,24 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
           {/* Favorites filter button */}
           <button
             onClick={() => { setShowSavedOnly(!showSavedOnly); setCurrentPage(1); }}
-            className={`px-3.5 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-all shadow-xs ${
+            className={`px-3 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
               showSavedOnly
-                ? 'bg-gradient-to-r from-red-500 to-rose-600 border-red-500 text-white shadow-xs'
-                : 'border-slate-200 bg-white text-slate-700 hover:text-red-600 hover:border-red-200'
+                ? 'bg-rose-600 border-rose-600 text-white'
+                : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#171514] text-zinc-700 dark:text-zinc-200 hover:text-rose-600 hover:border-rose-300 dark:hover:border-rose-800'
             }`}
           >
-            <Heart className={`w-3.5 h-3.5 ${showSavedOnly ? 'fill-current' : 'text-red-500'}`} />
+            <Heart className={`w-3.5 h-3.5 ${showSavedOnly ? 'fill-current' : 'text-rose-500'}`} />
             <span>Saved</span>
           </button>
 
           {/* Master Index & 150 Batches Button */}
           <button
             onClick={() => setIsMasterIndexOpen(true)}
-            className="px-3.5 py-2 rounded-xl border border-slate-900 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
+            className="px-3 py-2 rounded-xl border border-zinc-900 dark:border-zinc-200 bg-zinc-900 dark:bg-zinc-100 hover:bg-zinc-800 dark:hover:bg-white text-white dark:text-zinc-900 text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer"
             title="Open 150K Master Index, 300 Niches, 20 Sections, 2,400+ Specialist Roles, and Sequential 1,000-Prompt Batch Exporter"
           >
-            <Layers className="w-3.5 h-3.5 text-orange-400" />
-            <span>Master Index (150K)</span>
+            <Layers className="w-3.5 h-3.5 text-[#E85D26]" />
+            <span>Master Index</span>
           </button>
 
           {/* Batch Export Button */}
@@ -780,10 +889,10 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
               }
               setIsBatchExportOpen(true);
             }}
-            className={`px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-all shadow-xs ${
+            className={`px-3 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
               selectedCount > 0
-                ? 'bg-gradient-to-r from-orange-500 to-amber-600 border-orange-500 text-white shadow-xs ring-2 ring-orange-500/20'
-                : 'border-slate-200 bg-white text-slate-700 hover:text-orange-600 hover:border-orange-300'
+                ? 'bg-[#E85D26] border-[#E85D26] text-white'
+                : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#171514] text-zinc-700 dark:text-zinc-200 hover:text-[#E85D26] hover:border-[#E85D26]/50'
             }`}
             title="Batch Export Selected Prompts"
           >
@@ -794,18 +903,18 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
           {/* Enterprise Appendix button */}
           <button
             onClick={() => setIsAppendixModalOpen(true)}
-            className="px-3.5 py-2 rounded-xl border border-orange-200 bg-orange-50 hover:bg-orange-100 text-orange-900 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs"
+            className="px-3 py-2 rounded-xl border border-orange-200 dark:border-orange-900/60 bg-orange-50 dark:bg-orange-950/30 hover:bg-orange-100 dark:hover:bg-orange-950/60 text-orange-900 dark:text-orange-300 text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer"
             title="Open Global Enterprise Appendix with Outreach, Pricing, and Contract Blueprints"
           >
-            <BookOpen className="w-3.5 h-3.5 text-orange-600" />
-            <span>Enterprise Appendix</span>
+            <BookOpen className="w-3.5 h-3.5 text-[#E85D26] dark:text-orange-400" />
+            <span>Appendix</span>
           </button>
 
           {/* Clear filters button */}
           {hasActiveFilters && (
             <button
               onClick={clearAllFilters}
-              className="px-3.5 py-2 rounded-xl border border-red-200 bg-red-50 text-red-700 text-xs font-semibold hover:bg-red-100 transition-colors flex items-center gap-1"
+              className="px-3 py-2 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 text-xs font-semibold hover:bg-rose-100 dark:hover:bg-rose-950/70 transition-colors flex items-center gap-1 cursor-pointer"
             >
               <X className="w-3 h-3" />
               <span>Clear</span>
@@ -814,12 +923,37 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
         </div>
       </div>
 
+      {/* Quick Search Suggestions */}
+      {!searchQuery && (
+        <div className="flex items-center gap-1.5 flex-wrap mb-4 text-xs">
+          <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 me-1">
+            {isAr ? 'جرّب البحث عن:' : 'Try searching:'}
+          </span>
+          {['SaaS Onboarding', 'RAG Architecture', 'Security Audit', 'Executive Memo', 'SQL Optimization'].map(
+            (suggestion) => (
+              <button
+                key={suggestion}
+                type="button"
+                onClick={() => {
+                  setSearchQuery(suggestion);
+                  setCurrentPage(1);
+                }}
+                className="px-2.5 py-1 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:border-[#E85D26]/60 hover:text-[#E85D26] dark:hover:text-orange-400 text-[11px] font-medium text-zinc-600 dark:text-zinc-300 transition-colors cursor-pointer"
+              >
+                {suggestion}
+              </button>
+            )
+          )}
+        </div>
+      )}
+
       {/* 300 Niche Navigation Bar */}
-      <div className="relative flex items-center gap-2 mb-4 bg-white p-2 rounded-2xl border border-slate-200/80 shadow-xs">
+      <div className="relative flex items-center gap-2 mb-4 bg-white dark:bg-[#171514] p-2 rounded-xl border border-zinc-200/90 dark:border-zinc-800/90">
         <button
           onClick={() => scrollNiches('left')}
-          className="w-8 h-8 rounded-xl border border-slate-200 bg-slate-50 hover:bg-orange-50 text-slate-600 hover:text-orange-600 flex items-center justify-center shrink-0 z-10 shadow-xs transition-colors"
+          className="w-8 h-8 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 hover:bg-orange-50 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:text-[#E85D26] flex items-center justify-center shrink-0 z-10 transition-colors cursor-pointer"
           title="Scroll Left"
+          aria-label="Scroll verticals left"
         >
           <ChevronLeft className="w-4 h-4" />
         </button>
@@ -831,14 +965,14 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
           {/* All category pill */}
           <button
             onClick={() => { setSelectedNiche('all'); setSelectedRole('all'); setCurrentPage(1); }}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1.5 shrink-0 ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer ${
               selectedNiche === 'all'
-                ? 'bg-gradient-to-r from-orange-500 to-red-500 text-white shadow-xs'
-                : 'border border-slate-200 text-slate-600 hover:bg-orange-50 hover:text-orange-600 hover:border-orange-200'
+                ? 'bg-[#E85D26] text-white'
+                : 'border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-[#E85D26]/50 hover:text-[#E85D26] dark:hover:text-orange-400'
             }`}
           >
-            <span>✦ All 300 Niches</span>
-            <span className={`text-[10px] px-1.5 py-0.2 rounded-md ${selectedNiche === 'all' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'}`}>
+            <span>All 300 Niches</span>
+            <span className={`text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded ${selectedNiche === 'all' ? 'bg-white/20 text-white' : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400'}`}>
               150K
             </span>
           </button>
@@ -846,14 +980,14 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
           {/* 50 Brand-New High-Demand Niches pill */}
           <button
             onClick={() => { setSelectedNiche('new50'); setSelectedRole('all'); setCurrentPage(1); }}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1.5 shrink-0 ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer ${
               selectedNiche === 'new50'
-                ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-xs font-black'
-                : 'border border-emerald-300 bg-emerald-50/70 text-emerald-900 hover:bg-emerald-100'
+                ? 'bg-emerald-600 text-white'
+                : 'border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-900 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950/60'
             }`}
           >
-            <span>🆕 50 New Niches</span>
-            <span className={`text-[10px] px-1.5 py-0.2 rounded-md ${selectedNiche === 'new50' ? 'bg-white/20 text-white' : 'bg-emerald-200/80 text-emerald-900 font-bold'}`}>
+            <span>50 New Niches</span>
+            <span className={`text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded ${selectedNiche === 'new50' ? 'bg-white/20 text-white' : 'bg-emerald-200/70 dark:bg-emerald-900/50 text-emerald-900 dark:text-emerald-200'}`}>
               25K
             </span>
           </button>
@@ -861,14 +995,14 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
           {/* 14 Underserved Priority Niches pill */}
           <button
             onClick={() => { setSelectedNiche('underserved'); setSelectedRole('all'); setCurrentPage(1); }}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1.5 shrink-0 ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer ${
               selectedNiche === 'underserved'
-                ? 'bg-gradient-to-r from-slate-900 to-slate-700 text-white shadow-xs font-black'
-                : 'border border-slate-300 bg-slate-50 text-slate-800 hover:bg-slate-100'
+                ? 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900'
+                : 'border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800'
             }`}
           >
-            <span>🚀 14 Priority Niches</span>
-            <span className={`text-[10px] px-1.5 py-0.2 rounded-md ${selectedNiche === 'underserved' ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-800 font-bold'}`}>
+            <span>14 Priority Niches</span>
+            <span className={`text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded ${selectedNiche === 'underserved' ? 'bg-white/20 dark:bg-black/15' : 'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300'}`}>
               7K
             </span>
           </button>
@@ -876,15 +1010,15 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
           {/* 6 Enterprise Expansion Niches quick pill */}
           <button
             onClick={() => { setSelectedNiche('expansion'); setSelectedRole('all'); setCurrentPage(1); }}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1.5 shrink-0 ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer ${
               selectedNiche === 'expansion'
-                ? 'bg-gradient-to-r from-orange-600 via-red-600 to-rose-600 text-white shadow-xs font-black'
-                : 'border border-orange-300 bg-orange-50/70 text-orange-900 hover:bg-orange-100 hover:border-orange-400'
+                ? 'bg-[#E85D26] text-white'
+                : 'border border-orange-200 dark:border-orange-900/60 bg-orange-50/70 dark:bg-orange-950/30 text-orange-900 dark:text-orange-300 hover:bg-orange-100 dark:hover:bg-orange-950/50'
             }`}
           >
-            <span>✨ 6 Enterprise Niches (205–210)</span>
-            <span className={`text-[10px] px-1.5 py-0.2 rounded-md ${selectedNiche === 'expansion' ? 'bg-white/20 text-white' : 'bg-orange-200/80 text-orange-900 font-bold'}`}>
-              48 Cards
+            <span>6 Enterprise Niches</span>
+            <span className={`text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded ${selectedNiche === 'expansion' ? 'bg-white/20 text-white' : 'bg-orange-200/70 dark:bg-orange-900/50 text-orange-900 dark:text-orange-200'}`}>
+              48
             </span>
           </button>
 
@@ -895,10 +1029,10 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
               <button
                 key={nicheName}
                 onClick={() => { setSelectedNiche(nicheName); setSelectedRole('all'); setCurrentPage(1); }}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 shrink-0 ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer ${
                   isSelected
-                    ? 'bg-gradient-to-r from-orange-500 to-red-500 text-white shadow-xs font-bold'
-                    : 'border border-slate-200 text-slate-600 hover:bg-orange-50 hover:text-orange-600 hover:border-orange-200'
+                    ? 'bg-[#E85D26] text-white font-semibold'
+                    : 'border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-[#E85D26]/50 hover:text-[#E85D26] dark:hover:text-orange-400'
                 }`}
               >
                 <span>{meta.emoji}</span>
@@ -910,24 +1044,25 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
 
         <button
           onClick={() => scrollNiches('right')}
-          className="w-8 h-8 rounded-xl border border-slate-200 bg-slate-50 hover:bg-orange-50 text-slate-600 hover:text-orange-600 flex items-center justify-center shrink-0 z-10 shadow-xs transition-colors"
+          className="w-8 h-8 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 hover:bg-orange-50 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:text-[#E85D26] flex items-center justify-center shrink-0 z-10 transition-colors cursor-pointer"
           title="Scroll Right"
+          aria-label="Scroll verticals right"
         >
           <ChevronRight className="w-4 h-4" />
         </button>
       </div>
 
-      {/* Dynamic Niche Specialist Roles Bar (shows all 8–10 tailored roles whenever a niche is selected) */}
+      {/* Dynamic Niche Specialist Roles Bar */}
       {activeNicheRoles.length > 0 && (
-        <div className="mb-5 p-3 rounded-2xl bg-gradient-to-r from-slate-50 via-white to-orange-50/40 border border-slate-200/80 shadow-2xs">
+        <div className="mb-5 p-3 rounded-xl bg-zinc-50 dark:bg-[#171514] border border-zinc-200/90 dark:border-zinc-800">
           <div className="flex items-center justify-between mb-2 px-1 flex-wrap gap-2">
-            <span className="text-[11px] font-black uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
-              <span>👤 Specialist Roles in {selectedNiche} ({activeNicheRoles.length} Roles):</span>
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
+              Specialist Roles in {selectedNiche} ({activeNicheRoles.length})
             </span>
             {selectedRole !== 'all' && (
               <button
                 onClick={() => { setSelectedRole('all'); setCurrentPage(1); }}
-                className="text-[11px] font-bold text-orange-600 hover:text-orange-700 underline"
+                className="text-[11px] font-semibold text-[#E85D26] dark:text-orange-400 hover:underline cursor-pointer"
               >
                 Show all {activeNicheRoles.length} roles
               </button>
@@ -936,10 +1071,10 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
           <div className="flex items-center gap-1.5 flex-wrap">
             <button
               onClick={() => { setSelectedRole('all'); setCurrentPage(1); }}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
                 selectedRole === 'all'
-                  ? 'bg-slate-900 text-white shadow-2xs'
-                  : 'bg-white border border-slate-200 text-slate-600 hover:border-orange-300 hover:text-orange-700'
+                  ? 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900'
+                  : 'bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-[#E85D26]/60'
               }`}
             >
               All {activeNicheRoles.length} Roles
@@ -948,10 +1083,10 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
               <button
                 key={roleTitle}
                 onClick={() => { setSelectedRole(roleTitle); setCurrentPage(1); }}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all ${
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
                   selectedRole === roleTitle
-                    ? 'bg-gradient-to-r from-orange-500 to-red-500 text-white shadow-2xs font-bold'
-                    : 'bg-white border border-slate-200 text-slate-700 hover:border-orange-300 hover:bg-orange-50/60 hover:text-orange-700'
+                    ? 'bg-[#E85D26] text-white font-semibold'
+                    : 'bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-[#E85D26]/60 hover:text-[#E85D26] dark:hover:text-orange-400'
                 }`}
               >
                 {roleTitle}
@@ -1070,18 +1205,44 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
       </div>
 
       {/* Prompts Cards Grid */}
-      {currentPagePrompts.length === 0 ? (
-        <div className="text-center py-16 px-4 rounded-2xl bg-white border border-slate-200 shadow-xs">
-          <div className="w-12 h-12 rounded-2xl bg-orange-50 text-orange-600 flex items-center justify-center mx-auto mb-3 text-xl border border-orange-200">
-            🔍
+      {isLoadingExpansion ? (
+        <div className="text-center py-16 px-4 rounded-xl bg-white dark:bg-[#171514] border border-zinc-200 dark:border-zinc-800 space-y-3" role="status">
+          <Loader2 className="w-6 h-6 text-[#E85D26] animate-spin mx-auto" />
+          <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+            Loading Enterprise Expansion Modules...
+          </p>
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">
+            Fetching 48 deep operational playbooks on demand for fast initial load.
+          </p>
+        </div>
+      ) : expansionLoadError ? (
+        <div className="text-center py-12 px-4 rounded-xl bg-red-50/70 dark:bg-red-950/30 border border-red-200 dark:border-red-900/60 space-y-3" role="alert">
+          <AlertTriangle className="w-6 h-6 text-red-600 dark:text-red-400 mx-auto" />
+          <p className="text-sm font-semibold text-red-900 dark:text-red-200">{expansionLoadError}</p>
+          <button
+            type="button"
+            onClick={() => {
+              setExpansionLoadError(null);
+              setLoadedExpansionCards(null);
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-xs font-semibold text-zinc-900 dark:text-zinc-100 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Retry Load</span>
+          </button>
+        </div>
+      ) : currentPagePrompts.length === 0 ? (
+        <div className="text-center py-16 px-4 rounded-xl bg-white dark:bg-[#171514] border border-zinc-200 dark:border-zinc-800">
+          <div className="w-11 h-11 rounded-xl bg-zinc-100 dark:bg-zinc-900 text-zinc-500 dark:text-zinc-400 flex items-center justify-center mx-auto mb-3 border border-zinc-200 dark:border-zinc-800">
+            <Search className="w-5 h-5" />
           </div>
-          <h3 className="text-base font-bold text-slate-900 mb-1">No prompts found</h3>
-          <p className="text-xs text-slate-500 max-w-sm mx-auto mb-4">
-            Try adjusting your search query, difficulty filter, or clearing filters.
+          <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100 mb-1">No prompts found</h3>
+          <p className="text-xs text-zinc-500 dark:text-zinc-400 max-w-sm mx-auto mb-4">
+            Try adjusting your search query, difficulty filter, or resetting active filters.
           </p>
           <button
             onClick={clearAllFilters}
-            className="px-4 py-2 rounded-xl bg-gradient-to-r from-orange-500 to-red-500 text-white text-xs font-bold hover:from-orange-600 hover:to-red-600 transition-colors shadow-md shadow-orange-500/20"
+            className="px-4 py-2 rounded-lg bg-[#E85D26] hover:bg-[#D14C19] text-white text-xs font-semibold transition-colors cursor-pointer"
           >
             Reset Filters
           </button>
@@ -1094,94 +1255,76 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
             const isEditing = editingCardId === prompt.id;
             const nicheMeta = getNicheMeta(prompt.niche);
             const activeTab = activeFwTab[prompt.id] || 'gepa';
-            const activePromptText = resolveFrameworkPromptText(effectivePrompt, activeTab);
+            const rawPromptText = resolveFrameworkPromptText(effectivePrompt, activeTab);
+            const activePromptText = applyVariables(prompt.id, rawPromptText);
+            const detectedVars = isExpanded ? extractVariables(rawPromptText) : [];
             const skills = getSkillsForNiche(prompt.niche, prompt.difficulty, parseInt(prompt.id.replace(/\D/g, '')) || 1);
 
             return (
               <div
                 key={prompt.id}
-                className={`rounded-2xl border transition-all duration-200 overflow-hidden bg-white ${
+                className={`rounded-xl border transition-colors overflow-hidden bg-white dark:bg-[#171514] ${
                   isExpanded
-                    ? 'border-orange-500 shadow-xl ring-2 ring-orange-500/15 col-span-1 md:col-span-2 lg:col-span-3'
-                    : 'border-slate-200/90 hover:border-orange-400 hover:shadow-lg hover:shadow-orange-500/5'
+                    ? 'border-[#E85D26] ring-1 ring-[#E85D26]/20 col-span-1 md:col-span-2 lg:col-span-3'
+                    : 'border-zinc-200/90 dark:border-zinc-800/90 hover:border-zinc-300 dark:hover:border-zinc-700'
                 }`}
               >
                 {/* Card Header */}
                 <div
                   onClick={() => handleCardExpand(prompt)}
-                  className="p-4 cursor-pointer select-none flex items-start justify-between gap-3 hover:bg-orange-50/20 transition-colors"
+                  className="p-4 cursor-pointer select-none flex items-start justify-between gap-3 hover:bg-zinc-50/70 dark:hover:bg-zinc-900/50 transition-colors"
                 >
                   <div className="flex items-start gap-3 min-w-0">
                     {/* Checkbox for batch selection */}
                     <div
                       onClick={(e) => handleToggleSelectPrompt(prompt, e)}
-                      className="pt-1 text-slate-400 hover:text-orange-600 transition-colors"
+                      className="pt-0.5 text-zinc-400 hover:text-[#E85D26] transition-colors"
                       title={selectedPromptMap[prompt.id] ? 'Deselect prompt' : 'Select for batch export'}
                     >
                       {selectedPromptMap[prompt.id] ? (
-                        <CheckSquare className="w-4 h-4 text-orange-600" />
+                        <CheckSquare className="w-4 h-4 text-[#E85D26]" />
                       ) : (
-                        <Square className="w-4 h-4 hover:border-orange-400" />
+                        <Square className="w-4 h-4" />
                       )}
                     </div>
 
                     <div
-                      className="w-10 h-10 rounded-xl flex items-center justify-center text-lg shrink-0 border"
-                      style={{ backgroundColor: `${nicheMeta.color}15`, color: nicheMeta.color, borderColor: `${nicheMeta.color}30` }}
+                      className="w-9 h-9 rounded-lg flex items-center justify-center text-base shrink-0 border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900"
                     >
                       {nicheMeta.emoji}
                     </div>
 
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5 mb-2">
-                        <h3 className="text-sm font-bold text-slate-900 leading-tight truncate">
+                      <div className="flex items-center gap-2 mb-1">
+                        <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 leading-snug truncate">
                           {effectivePrompt.title}
                         </h3>
-                        {prompt.id.startsWith('new150k-') && (
-                          <span className="text-[10px] font-black px-1.5 py-0.5 rounded-md bg-gradient-to-r from-orange-500 to-rose-500 text-white shrink-0">
-                            ✨ NEW 150K
-                          </span>
-                        )}
                         {effectivePrompt.isCustomized && (
-                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-300 shrink-0">
-                            Customized
+                          <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 shrink-0">
+                            Edited
                           </span>
                         )}
                       </div>
 
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span
-                          className="text-[11px] font-bold px-2 py-0.5 rounded-lg border"
-                          style={{
-                            backgroundColor: `${nicheMeta.color}15`,
-                            color: nicheMeta.color,
-                            borderColor: `${nicheMeta.color}30`
-                          }}
-                        >
+                      {/* Quiet Unboxed Metadata Line (Zero Pill Soup) */}
+                      <div className="flex items-center gap-1.5 flex-wrap text-xs text-zinc-500 dark:text-zinc-400">
+                        <span className="font-medium text-zinc-700 dark:text-zinc-300 truncate max-w-[140px]">
                           {prompt.niche}
                         </span>
-                        <span className="text-[11px] font-medium px-2 py-0.5 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 truncate max-w-[140px]">
-                          {effectivePrompt.role}
-                        </span>
-                        {prompt.sectionName && (
-                          <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-lg bg-indigo-50 border border-indigo-200/80 text-indigo-700 truncate max-w-[145px]">
-                            {prompt.sectionName}
-                          </span>
-                        )}
-                        <ComplexityBadge difficulty={prompt.difficulty} />
+                        <span aria-hidden="true">·</span>
+                        <span className="truncate max-w-[150px]">{effectivePrompt.role}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-medium">{prompt.difficulty}</span>
                       </div>
                     </div>
                   </div>
 
                   {/* Card Right Info */}
                   <div className="flex flex-col items-end gap-1 shrink-0">
-                    <span className="text-xs font-black text-orange-600">
-                      ${prompt.price}
+                    <span className="text-[11px] font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
+                      {prompt.downloads.toLocaleString()} uses
                     </span>
-                    <span className="text-[10px] text-slate-400">
-                      ↓ {prompt.downloads.toLocaleString()}
-                    </span>
-                    <div className={`text-slate-400 transition-transform text-xs mt-1 ${isExpanded ? 'rotate-180 text-orange-500 font-bold' : ''}`}>
+                    <div className={`text-zinc-400 transition-transform text-[10px] mt-1 ${isExpanded ? 'rotate-180 text-[#E85D26]' : ''}`}>
                       ▼
                     </div>
                   </div>
@@ -1189,7 +1332,7 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
 
                 {/* Expanded Details Body */}
                 {isExpanded && (
-                  <div className="px-4 pb-4 pt-2 border-t border-slate-100 bg-orange-50/20">
+                  <div className="px-4 pb-4 pt-3 border-t border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-950/40">
                     {/* Prompt Depth Profile Bar */}
                     <div className="mb-2.5 px-3 py-2 rounded-xl bg-white border border-slate-200/80 flex items-center justify-between flex-wrap gap-2 text-[11px] text-slate-600">
                       <div className="flex items-center gap-2 flex-wrap">
@@ -1360,11 +1503,49 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
                       </div>
                     )}
 
+                    {/* Live Variable Substitution Bar (Auto-detected placeholders) */}
+                    {!isEditing && detectedVars.length > 0 && (
+                      <div className="mb-3 p-3 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 space-y-2">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="font-semibold text-zinc-700 dark:text-zinc-300">
+                            Quick Variables ({detectedVars.length} detected)
+                          </span>
+                          <span className="text-zinc-500 dark:text-zinc-400">
+                            Type below to fill placeholders live before copying
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                          {detectedVars.map((varName) => (
+                            <div key={varName}>
+                              <label className="block text-[10px] font-mono text-zinc-500 dark:text-zinc-400 mb-0.5 truncate">
+                                {varName}
+                              </label>
+                              <input
+                                type="text"
+                                value={promptVariables[prompt.id]?.[varName] || ''}
+                                onChange={(e) =>
+                                  setPromptVariables((prev) => ({
+                                    ...prev,
+                                    [prompt.id]: {
+                                      ...(prev[prompt.id] || {}),
+                                      [varName]: e.target.value,
+                                    },
+                                  }))
+                                }
+                                placeholder={`Enter ${varName}...`}
+                                className="w-full px-2.5 py-1.5 rounded-md border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 text-xs text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:border-[#E85D26]"
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
                     {/* Prompt Box (Read-only preview when not editing) */}
                     {!isEditing && (
-                      <div className="p-3.5 rounded-xl bg-white border border-slate-200 text-xs font-mono text-slate-800 leading-relaxed whitespace-pre-wrap max-h-72 overflow-y-auto shadow-inner mb-3">
+                      <div className="p-3.5 rounded-xl bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs font-mono text-zinc-800 dark:text-zinc-200 leading-relaxed whitespace-pre-wrap max-h-72 overflow-y-auto mb-3">
                         {effectivePrompt.customNotes && (
-                          <div className="mb-2.5 pb-2 border-b border-amber-200/80 text-amber-900 bg-amber-50/70 px-2.5 py-1.5 rounded-lg font-sans text-[11px]">
+                          <div className="mb-2.5 pb-2 border-b border-amber-200/80 dark:border-amber-900/60 text-amber-900 dark:text-amber-200 bg-amber-50/70 dark:bg-amber-950/30 px-2.5 py-1.5 rounded-lg font-sans text-[11px]">
                             <strong>Custom Context:</strong> {effectivePrompt.customNotes}
                           </div>
                         )}
@@ -1735,7 +1916,7 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
 
                         <button
                           onClick={() => onUseInAutomation(effectivePrompt)}
-                          className="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-[11px] font-bold text-slate-700 hover:text-emerald-600 hover:border-emerald-300 flex items-center gap-1 transition-colors shadow-2xs"
+                          className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-[11px] font-semibold text-zinc-700 dark:text-zinc-200 hover:text-emerald-600 dark:hover:text-emerald-400 hover:border-emerald-400 flex items-center gap-1 transition-colors cursor-pointer"
                           title="Generate n8n/Make Workflow"
                         >
                           <Zap className="w-3 h-3 text-emerald-500" />
@@ -1744,12 +1925,23 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
 
                         <button
                           onClick={() => onTestInPlayground(effectivePrompt)}
-                          className="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-[11px] font-bold text-slate-700 hover:text-purple-600 hover:border-purple-300 flex items-center gap-1 transition-colors shadow-2xs"
+                          className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-[11px] font-semibold text-zinc-700 dark:text-zinc-200 hover:border-[#E85D26] hover:text-[#E85D26] flex items-center gap-1 transition-colors cursor-pointer"
                           title="Test Live in Agent Playground"
                         >
-                          <Bot className="w-3 h-3 text-purple-500" />
+                          <Bot className="w-3 h-3" />
                           <span>Playground</span>
                         </button>
+
+                        {onEvaluateInLab && (
+                          <button
+                            onClick={() => onEvaluateInLab(effectivePrompt, activePromptText)}
+                            className="px-2.5 py-1.5 rounded-lg bg-zinc-900 dark:bg-zinc-100 hover:bg-[#E85D26] dark:hover:bg-[#E85D26] text-white dark:text-zinc-900 dark:hover:text-white text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+                            title="Send this prompt into the LLM Evaluation Lab to audit model outputs"
+                          >
+                            <FlaskConical className="w-3 h-3" />
+                            <span>Evaluate in Lab</span>
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1766,12 +1958,12 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
           <button
             onClick={() => { setCurrentPage(prev => Math.max(1, prev - 1)); window.scrollTo({ top: 400, behavior: 'smooth' }); }}
             disabled={currentPage === 1}
-            className="px-3.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 disabled:opacity-40 disabled:cursor-not-allowed hover:border-orange-400 hover:text-orange-600 transition-colors shadow-2xs"
+            className="px-3.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#171514] text-xs font-semibold text-zinc-700 dark:text-zinc-200 disabled:opacity-40 disabled:cursor-not-allowed hover:border-[#E85D26] hover:text-[#E85D26] transition-colors cursor-pointer"
           >
             ← Prev
           </button>
 
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1 flex-wrap justify-center">
             {Array.from({ length: Math.min(7, totalPages) }, (_, i) => {
               let pageNum = i + 1;
               if (totalPages > 7) {
@@ -1785,10 +1977,10 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
                 <button
                   key={pageNum}
                   onClick={() => { setCurrentPage(pageNum); window.scrollTo({ top: 400, behavior: 'smooth' }); }}
-                  className={`min-w-8 px-2 h-8 rounded-xl text-xs font-bold transition-all ${
+                  className={`min-w-8 px-2 h-8 rounded-lg text-xs font-semibold tabular-nums transition-colors cursor-pointer ${
                     isActive
-                      ? 'bg-gradient-to-r from-orange-500 to-red-500 text-white shadow-md shadow-orange-500/20'
-                      : 'border border-slate-200 bg-white text-slate-700 hover:bg-orange-50 hover:text-orange-600'
+                      ? 'bg-[#E85D26] text-white'
+                      : 'border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#171514] text-zinc-700 dark:text-zinc-300 hover:border-[#E85D26] hover:text-[#E85D26]'
                   }`}
                 >
                   {pageNum.toLocaleString()}
@@ -1800,7 +1992,7 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
           <button
             onClick={() => { setCurrentPage(prev => Math.min(totalPages, prev + 1)); window.scrollTo({ top: 400, behavior: 'smooth' }); }}
             disabled={currentPage === totalPages}
-            className="px-3.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 disabled:opacity-40 disabled:cursor-not-allowed hover:border-orange-400 hover:text-orange-600 transition-colors shadow-2xs"
+            className="px-3.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#171514] text-xs font-semibold text-zinc-700 dark:text-zinc-200 disabled:opacity-40 disabled:cursor-not-allowed hover:border-[#E85D26] hover:text-[#E85D26] transition-colors cursor-pointer"
           >
             Next →
           </button>
@@ -1815,9 +2007,13 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
                 window.scrollTo({ top: 400, behavior: 'smooth' });
               }
             }}
-            className="flex items-center gap-1.5 pl-2 ml-1 border-l border-slate-200 text-xs text-slate-500"
+            className="flex items-center gap-1.5 ps-2 ms-1 border-s border-zinc-200 dark:border-zinc-800 text-xs text-zinc-500 dark:text-zinc-400"
           >
-            <span>Page {currentPage.toLocaleString()} of {totalPages.toLocaleString()}</span>
+            <span className="tabular-nums">
+              {isAr
+                ? `صفحة ${currentPage.toLocaleString()} من ${totalPages.toLocaleString()}`
+                : `Page ${currentPage.toLocaleString()} of ${totalPages.toLocaleString()}`}
+            </span>
             <input
               type="number"
               min={1}
@@ -1825,11 +2021,11 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
               value={jumpPageInput}
               onChange={(e) => setJumpPageInput(e.target.value)}
               placeholder="Jump..."
-              className="w-20 px-2 py-1 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:border-orange-500"
+              className="w-20 px-2 py-1 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-xs font-semibold text-zinc-800 dark:text-zinc-100 focus:outline-none focus:border-[#E85D26]"
             />
             <button
               type="submit"
-              className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold transition-colors"
+              className="px-2.5 py-1 rounded-lg bg-zinc-900 dark:bg-zinc-100 hover:bg-zinc-800 dark:hover:bg-white text-white dark:text-zinc-900 text-[11px] font-semibold transition-colors cursor-pointer"
             >
               Go
             </button>
@@ -1837,39 +2033,45 @@ export const PromptLibrary: React.FC<PromptLibraryProps> = ({
         </div>
       )}
 
-      {/* Batch Export Modal */}
-      <BatchExportModal
-        isOpen={isBatchExportOpen}
-        onClose={() => setIsBatchExportOpen(false)}
-        selectedPrompts={selectedPromptsList}
-        onClearSelection={handleClearSelection}
-        onSelectAllPage={handleToggleSelectCurrentPage}
-        isAllPageSelected={isAllCurrentPageSelected}
-        totalPagePromptsCount={currentPagePrompts.length}
-        onNavigateToFineTuning={onNavigateToFineTuning}
-      />
+      {/* Lazy-loaded Modals (mounted only when opened to keep initial bundle lean) */}
+      <Suspense fallback={null}>
+        {isBatchExportOpen && (
+          <BatchExportModal
+            isOpen={isBatchExportOpen}
+            onClose={() => setIsBatchExportOpen(false)}
+            selectedPrompts={selectedPromptsList}
+            onClearSelection={handleClearSelection}
+            onSelectAllPage={handleToggleSelectCurrentPage}
+            isAllPageSelected={isAllCurrentPageSelected}
+            totalPagePromptsCount={currentPagePrompts.length}
+            onNavigateToFineTuning={onNavigateToFineTuning}
+          />
+        )}
 
-      {/* Global Enterprise Appendix Modal */}
-      <EnterpriseAppendixModal
-        isOpen={isAppendixModalOpen}
-        onClose={() => setIsAppendixModalOpen(false)}
-        onCopy={onCopy}
-      />
+        {isAppendixModalOpen && (
+          <EnterpriseAppendixModal
+            isOpen={isAppendixModalOpen}
+            onClose={() => setIsAppendixModalOpen(false)}
+            onCopy={onCopy}
+          />
+        )}
 
-      {/* 150K Master Index, Schema, 120 Roles, 15 Sections & 150 Sequential Batches Modal */}
-      <MasterIndexModal
-        isOpen={isMasterIndexOpen}
-        onClose={() => setIsMasterIndexOpen(false)}
-        onCopy={onCopy}
-        onSelectNiche={(n) => {
-          setSelectedNiche(n);
-          setCurrentPage(1);
-        }}
-        onSelectSection={(s) => {
-          setSelectedSection(s);
-          setCurrentPage(1);
-        }}
-      />
+        {isMasterIndexOpen && (
+          <MasterIndexModal
+            isOpen={isMasterIndexOpen}
+            onClose={() => setIsMasterIndexOpen(false)}
+            onCopy={onCopy}
+            onSelectNiche={(n) => {
+              setSelectedNiche(n);
+              setCurrentPage(1);
+            }}
+            onSelectSection={(s) => {
+              setSelectedSection(s);
+              setCurrentPage(1);
+            }}
+          />
+        )}
+      </Suspense>
     </div>
   );
 };

@@ -1670,24 +1670,12 @@ if (import.meta.url === \`file://\${process.argv[1]}\`) {
                 <CheckCircle2 className="w-4 h-4 text-emerald-500" />
                 RAG Ingestion Pipeline Checklist
               </h4>
-              <div className="space-y-2 text-xs text-slate-600">
-                <div className="flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                  <span>S3 Sync Trigger EventBridge Rule</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                  <span>Hierarchical Token Chunking parser</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                  <span>Titan Embeddings v2 Ingestion job</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                  <span>OpenSearch Serverless AOSS Collection</span>
-                </div>
-              </div>
+              <ul className="space-y-2 text-xs text-slate-600 list-disc ps-4">
+                <li>S3 Sync Trigger EventBridge Rule</li>
+                <li>Hierarchical Token Chunking parser</li>
+                <li>Titan Embeddings v2 Ingestion job</li>
+                <li>OpenSearch Serverless AOSS Collection</li>
+              </ul>
             </div>
           </div>
         </div>
@@ -2013,8 +2001,8 @@ if (import.meta.url === \`file://\${process.argv[1]}\`) {
             <div className="p-5 rounded-2xl bg-slate-950 border border-slate-800 shadow-2xl text-white space-y-3 min-h-[400px]">
               <div className="flex items-center justify-between pb-3 border-b border-slate-800">
                 <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                  <span className="text-xs font-bold text-slate-200">Bedrock Agent Trace Telemetry</span>
+                  <Terminal className="w-3.5 h-3.5 text-orange-400" />
+                  <span className="text-xs font-bold text-slate-200">Bedrock Agent Trace Output</span>
                 </div>
                 <span className="text-[10px] font-mono text-slate-400">Model: {foundationModel}</span>
               </div>

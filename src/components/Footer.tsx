@@ -1,88 +1,199 @@
 import React from 'react';
-import { Sparkles, Heart, Shield, Code2, Flame, Zap } from 'lucide-react';
+import { Shield, Sparkles } from 'lucide-react';
 
 interface FooterProps {
   onNavigate: (tab: any) => void;
+  language?: 'en' | 'ar';
 }
 
-export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
+export const Footer: React.FC<FooterProps> = ({ onNavigate, language = 'en' }) => {
+  const isAr = language === 'ar';
+
   return (
-    <footer className="border-t border-orange-500/15 bg-white py-12 px-4 sm:px-6">
+    <footer className="border-t border-zinc-200/90 dark:border-zinc-800/90 bg-white dark:bg-[#141211] py-10 px-4 sm:px-6 transition-colors">
       <div className="max-w-7xl mx-auto">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-8 mb-10">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-8 mb-8">
           {/* Brand Col */}
-          <div className="lg:col-span-2 space-y-3">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-orange-500 via-red-500 to-rose-600 text-white flex items-center justify-center font-black text-sm shadow-md shadow-orange-500/25">
-                <Flame className="w-4 h-4" />
+          <div className="lg:col-span-2 space-y-2.5">
+            <div className="flex items-center gap-2">
+              <div className="w-7 h-7 rounded-lg bg-[#E85D26] text-white flex items-center justify-center shrink-0">
+                <Sparkles className="w-3.5 h-3.5" />
               </div>
-              <span className="font-extrabold text-base tracking-tight text-slate-900">
-                Prompt<span className="text-orange-600">OS</span> Vault
+              <span className="font-bold text-sm tracking-tight text-zinc-900 dark:text-zinc-50">
+                Prompt<span className="text-[#E85D26] dark:text-orange-400">OS</span>
               </span>
             </div>
-            <p className="text-xs text-slate-600 leading-relaxed max-w-sm">
-              The premier prompt engineering workspace with 150,000 expert prompts, 300 niches, 20 organizational sections, 2,400+ specialist roles, Ruben Hassid's 11-block Fable 5 anatomy, and agentic Python code generators.
+            <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed max-w-sm">
+              {isAr
+                ? 'مكتبة مطالبات احترافية، استوديوهات بناء الوكلاء، ومختبر تقييم نماذج ذكاء اصطناعي قائم على الأدلة للفرق الهندسية والمنتجات.'
+                : 'Structured AI prompt library, agent code studios, and evidence-based LLM Evaluation Lab for engineers, product teams, and AI operators.'}
             </p>
-            <div className="text-[11px] text-slate-400 font-medium">
-              Built with precision for engineers, prompt architects, and AI founders.
-            </div>
           </div>
 
-          {/* Frameworks Col */}
+          {/* Core Workflows */}
           <div className="space-y-2">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-900">
-              Frameworks
+            <h4 className="text-[11px] font-semibold uppercase tracking-wider text-zinc-900 dark:text-zinc-100">
+              {isAr ? 'سير العمل الأساسي' : 'Workflows'}
             </h4>
-            <ul className="space-y-1.5 text-xs text-slate-600 font-medium">
-              <li><button onClick={() => onNavigate('fable5')} className="hover:text-orange-600 transition-colors">Ruben Hassid Fable 5</button></li>
-              <li><button onClick={() => onNavigate('library')} className="hover:text-orange-600 transition-colors">GEPA 6-Block Standard</button></li>
-              <li><button onClick={() => onNavigate('library')} className="hover:text-orange-600 transition-colors">GEPA⁺ Unified</button></li>
-              <li><button onClick={() => onNavigate('builder')} className="hover:text-orange-600 transition-colors">Smart Prompt Wizard</button></li>
+            <ul className="space-y-1.5 text-xs text-zinc-600 dark:text-zinc-400">
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('library')}
+                  className="hover:text-[#E85D26] dark:hover:text-orange-400 transition-colors cursor-pointer"
+                >
+                  {isAr ? 'مكتبة المطالبات (150 ألف)' : 'Prompt Library (150K)'}
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('builder')}
+                  className="hover:text-[#E85D26] dark:hover:text-orange-400 transition-colors cursor-pointer"
+                >
+                  {isAr ? 'معالج البناء الذكي' : 'Smart Builder Wizard'}
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('fable5')}
+                  className="hover:text-[#E85D26] dark:hover:text-orange-400 transition-colors cursor-pointer"
+                >
+                  {isAr ? 'منهجية Fable 5' : 'Fable 5 Anatomy'}
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('eval-lab')}
+                  className="hover:text-[#E85D26] dark:hover:text-orange-400 font-semibold text-zinc-900 dark:text-zinc-200 transition-colors cursor-pointer"
+                >
+                  {isAr ? 'مختبر تقييم النماذج' : 'LLM Evaluation Lab'}
+                </button>
+              </li>
             </ul>
           </div>
 
-          {/* Agentic Tools Col */}
+          {/* Agentic Studios */}
           <div className="space-y-2">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-900">
-              Agentic Engineering
+            <h4 className="text-[11px] font-semibold uppercase tracking-wider text-zinc-900 dark:text-zinc-100">
+              {isAr ? 'استوديوهات الهندسة' : 'Engineering Studios'}
             </h4>
-            <ul className="space-y-1.5 text-xs text-slate-600 font-medium">
-              <li><button onClick={() => onNavigate('bedrock')} className="hover:text-orange-600 font-bold text-orange-600 transition-colors">Amazon Bedrock AgentCore</button></li>
-              <li><button onClick={() => onNavigate('agents')} className="hover:text-red-600 transition-colors">Healthcare & Pro Agents</button></li>
-              <li><button onClick={() => onNavigate('langchain')} className="hover:text-orange-600 transition-colors">LangChain & LangGraph</button></li>
-              <li><button onClick={() => onNavigate('crewai')} className="hover:text-red-600 transition-colors">CrewAI Team Orchestrator</button></li>
-              <li><button onClick={() => onNavigate('evals')} className="hover:text-rose-600 transition-colors">Evals & Observability</button></li>
-              <li><button onClick={() => onNavigate('automation')} className="hover:text-amber-600 transition-colors">n8n / Make Automations</button></li>
+            <ul className="space-y-1.5 text-xs text-zinc-600 dark:text-zinc-400">
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('bedrock')}
+                  className="hover:text-[#E85D26] dark:hover:text-orange-400 transition-colors cursor-pointer"
+                >
+                  Amazon Bedrock Agents
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('langchain')}
+                  className="hover:text-[#E85D26] dark:hover:text-orange-400 transition-colors cursor-pointer"
+                >
+                  LangChain &amp; LangGraph
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('crewai')}
+                  className="hover:text-[#E85D26] dark:hover:text-orange-400 transition-colors cursor-pointer"
+                >
+                  CrewAI Studio
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('agents')}
+                  className="hover:text-[#E85D26] dark:hover:text-orange-400 transition-colors cursor-pointer"
+                >
+                  {isAr ? 'مخططات الوكلاء' : 'Agent Blueprints'}
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('automation')}
+                  className="hover:text-[#E85D26] dark:hover:text-orange-400 transition-colors cursor-pointer"
+                >
+                  {isAr ? 'أتمتة n8n وMake' : 'n8n & Make Automations'}
+                </button>
+              </li>
             </ul>
           </div>
 
-          {/* Ecosystem Col */}
+          {/* Ecosystem */}
           <div className="space-y-2">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-900">
-              Ecosystem
+            <h4 className="text-[11px] font-semibold uppercase tracking-wider text-zinc-900 dark:text-zinc-100">
+              {isAr ? 'الموارد والمنظومة' : 'Resources'}
             </h4>
-            <ul className="space-y-1.5 text-xs text-slate-600 font-medium">
-              <li><button onClick={() => onNavigate('store')} className="hover:text-emerald-600 transition-colors">Prompt Marketplace</button></li>
-              <li><button onClick={() => onNavigate('community')} className="hover:text-rose-600 transition-colors">Community Hub</button></li>
-              <li><button onClick={() => onNavigate('knowledge')} className="hover:text-orange-600 transition-colors">Knowledge Base</button></li>
-              <li><button onClick={() => onNavigate('growth')} className="hover:text-emerald-600 font-bold text-emerald-700 transition-colors cursor-pointer">3-Path $50K Growth Engine</button></li>
-              <li><button onClick={() => onNavigate('blueprint')} className="hover:text-amber-600 transition-colors cursor-pointer">$50K Strategic Plan</button></li>
-              <li><button onClick={() => onNavigate('carousel')} className="hover:text-orange-600 font-bold text-orange-600 transition-colors cursor-pointer">Viral Carousel Studio</button></li>
+            <ul className="space-y-1.5 text-xs text-zinc-600 dark:text-zinc-400">
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('knowledge')}
+                  className="hover:text-[#E85D26] dark:hover:text-orange-400 transition-colors cursor-pointer"
+                >
+                  {isAr ? 'بوابة المعرفة' : 'Knowledge Portal'}
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('community')}
+                  className="hover:text-[#E85D26] dark:hover:text-orange-400 transition-colors cursor-pointer"
+                >
+                  {isAr ? 'مجتمع المبتكرين' : 'Community Hub'}
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('store')}
+                  className="hover:text-[#E85D26] dark:hover:text-orange-400 transition-colors cursor-pointer"
+                >
+                  {isAr ? 'متجر المطالبات' : 'Prompt Store'}
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('growth')}
+                  className="hover:text-[#E85D26] dark:hover:text-orange-400 transition-colors cursor-pointer"
+                >
+                  {isAr ? 'محرك النمو (3 مسارات)' : '3-Path Growth Engine'}
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('carousel')}
+                  className="hover:text-[#E85D26] dark:hover:text-orange-400 transition-colors cursor-pointer"
+                >
+                  {isAr ? 'استوديو الكاروسيل' : 'Viral Carousel Studio'}
+                </button>
+              </li>
             </ul>
           </div>
         </div>
 
-        {/* Bottom bar */}
-        <div className="pt-6 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
-          <div>
-            © 2026 PromptOS Vault. 150,000 Prompts · 300 Niches · 20 Sections · 2,400+ Roles · All Rights Reserved.
+        <div className="pt-5 border-t border-zinc-200/80 dark:border-zinc-800/80 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-zinc-500 dark:text-zinc-400">
+          <div className="tabular-nums">
+            {isAr
+              ? '© 2026 PromptOS · 150,000 قالب · 300 قطاع · 20 قسماً'
+              : '© 2026 PromptOS · 150,000 Templates · 300 Verticals · 20 Sections'}
           </div>
-          <div className="flex items-center gap-4">
-            <span className="flex items-center gap-1.5 font-medium text-emerald-600">
-              <Shield className="w-3.5 h-3.5" />
-              <span>Zero-Exposure Key Architecture</span>
-            </span>
-          </div>
+          <span className="inline-flex items-center gap-1.5 font-medium text-zinc-600 dark:text-zinc-400">
+            <Shield className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <span>{isAr ? 'عزل مفاتيح API على الخادم' : 'Server-Side API Key Isolation'}</span>
+          </span>
         </div>
       </div>
     </footer>

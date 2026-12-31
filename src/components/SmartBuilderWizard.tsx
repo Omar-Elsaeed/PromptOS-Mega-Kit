@@ -117,6 +117,16 @@ export const SmartBuilderWizard: React.FC<SmartBuilderWizardProps> = ({
   const [editingVersionId, setEditingVersionId] = useState<string | null>(null);
   const [editingLabelValue, setEditingLabelValue] = useState<string>('');
 
+  // Close diff modal on Escape key
+  useEffect(() => {
+    if (!diffMode) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDiffMode(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [diffMode]);
+
   // Keep ref of last auto-saved content to avoid duplicating identical snapshots
   const lastSavedContentRef = useRef<string>('');
   const isFirstMountRef = useRef<boolean>(true);
@@ -591,8 +601,8 @@ ${pReport}. Complete sentences. Clear beats short.`;
 
                   {/* Auto-save status feedback */}
                   {autoSaveStatus === 'typing' && (
-                    <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-amber-600 font-semibold px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 animate-pulse">
-                      <Save className="w-3 h-3 animate-spin" />
+                    <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-amber-600 dark:text-amber-400 font-semibold px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60">
+                      <Save className="w-3 h-3" />
                       Auto-saving...
                     </span>
                   )}
@@ -872,8 +882,16 @@ ${pReport}. Complete sentences. Clear beats short.`;
 
       {/* Side-by-Side Diff Modal */}
       {diffMode && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-950/70 backdrop-blur-xs">
-          <div className="bg-white border border-slate-200 rounded-2xl shadow-2xl max-w-5xl w-full max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Side-by-Side Prompt Diff Viewer"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setDiffMode(false);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/60 backdrop-blur-xs"
+        >
+          <div className="bg-white dark:bg-[#171514] border border-zinc-200 dark:border-zinc-800 rounded-2xl shadow-2xl max-w-5xl w-full max-h-[92vh] flex flex-col overflow-hidden">
             {/* Modal Header */}
             <div className="p-4 border-b border-slate-200 flex items-center justify-between bg-slate-50/80">
               <div className="flex items-center gap-2">
@@ -975,16 +993,19 @@ ${pReport}. Complete sentences. Clear beats short.`;
                       {leftLines.map((line, idx) => (
                         <div
                           key={`l-${idx}`}
-                          className={`flex items-start gap-2 py-0.5 px-1 rounded-xs ${
+                          className={`flex items-start gap-2 py-0.5 px-1.5 rounded-xs ${
                             line.type === 'removed'
-                              ? 'bg-rose-950/80 text-rose-200 border-l-2 border-rose-500'
+                              ? 'bg-rose-950/75 text-rose-200'
                               : line.type === 'empty'
                               ? 'bg-slate-900/40 text-slate-700 select-none'
                               : 'text-slate-300'
                           }`}
                         >
-                          <span className="text-slate-600 select-none w-6 text-right shrink-0 text-[10px]">
+                          <span className="text-slate-600 select-none w-6 text-end shrink-0 text-[10px] tabular-nums">
                             {line.lineNum ?? ''}
+                          </span>
+                          <span className="select-none w-3 shrink-0 text-[10px] text-rose-400">
+                            {line.type === 'removed' ? '-' : ''}
                           </span>
                           <span className="whitespace-pre-wrap break-all flex-1">
                             {line.text || (line.type === 'empty' ? ' ' : ' ')}
@@ -1002,16 +1023,19 @@ ${pReport}. Complete sentences. Clear beats short.`;
                       {rightLines.map((line, idx) => (
                         <div
                           key={`r-${idx}`}
-                          className={`flex items-start gap-2 py-0.5 px-1 rounded-xs ${
+                          className={`flex items-start gap-2 py-0.5 px-1.5 rounded-xs ${
                             line.type === 'added'
-                              ? 'bg-emerald-950/80 text-emerald-200 border-l-2 border-emerald-500'
+                              ? 'bg-emerald-950/75 text-emerald-200'
                               : line.type === 'empty'
                               ? 'bg-slate-900/40 text-slate-700 select-none'
                               : 'text-slate-300'
                           }`}
                         >
-                          <span className="text-slate-600 select-none w-6 text-right shrink-0 text-[10px]">
+                          <span className="text-slate-600 select-none w-6 text-end shrink-0 text-[10px] tabular-nums">
                             {line.lineNum ?? ''}
+                          </span>
+                          <span className="select-none w-3 shrink-0 text-[10px] text-emerald-400">
+                            {line.type === 'added' ? '+' : ''}
                           </span>
                           <span className="whitespace-pre-wrap break-all flex-1">
                             {line.text || (line.type === 'empty' ? ' ' : ' ')}

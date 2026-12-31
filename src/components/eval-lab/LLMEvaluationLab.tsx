@@ -42,8 +42,19 @@ import { EvalHistoryView } from './EvalHistoryView';
 import { EvalSettingsView } from './EvalSettingsView';
 import { ReportPreviewModal } from './ReportPreviewModal';
 
+export interface EvalLabQualityDraft {
+  id: string;
+  question: string;
+  instructions?: string;
+}
+
 interface LLMEvaluationLabProps {
   onCopy: (text: string) => void;
+  initialSection?: EvalLabSection;
+  initialQualityDraft?: EvalLabQualityDraft | null;
+  onConsumeQualityDraft?: () => void;
+  language?: 'en' | 'ar';
+  onLanguageChange?: (lang: 'en' | 'ar') => void;
 }
 
 const NAV_ITEMS: Array<{
@@ -63,13 +74,41 @@ const NAV_ITEMS: Array<{
   { id: 'settings', icon: Settings, group: 'workspace' },
 ];
 
-export const LLMEvaluationLab: React.FC<LLMEvaluationLabProps> = ({ onCopy }) => {
-  const [activeSection, setActiveSection] = useState<EvalLabSection>('dashboard');
-  const [settings, setSettings] = useState<EvalLabSettings>(() => loadEvalSettings());
+export const LLMEvaluationLab: React.FC<LLMEvaluationLabProps> = ({
+  onCopy,
+  initialSection,
+  initialQualityDraft,
+  onConsumeQualityDraft,
+  language: externalLanguage,
+  onLanguageChange,
+}) => {
+  const [activeSection, setActiveSection] = useState<EvalLabSection>(initialSection || 'dashboard');
+  const [settings, setSettings] = useState<EvalLabSettings>(() => {
+    const loaded = loadEvalSettings();
+    return externalLanguage ? { ...loaded, language: externalLanguage } : loaded;
+  });
   const [records, setRecords] = useState<EvaluationRecord[]>(() => loadEvaluationRecords());
   const [rubrics, setRubrics] = useState<SavedRubric[]>(() => loadSavedRubrics());
   const [selectedRubricId, setSelectedRubricId] = useState<string>('');
   const [reportRecord, setReportRecord] = useState<EvaluationRecord | null>(null);
+
+  useEffect(() => {
+    if (externalLanguage && externalLanguage !== settings.language) {
+      setSettings((prev) => ({ ...prev, language: externalLanguage }));
+    }
+  }, [externalLanguage]);
+
+  useEffect(() => {
+    if (initialSection) {
+      setActiveSection(initialSection);
+    }
+  }, [initialSection]);
+
+  useEffect(() => {
+    if (initialQualityDraft) {
+      setActiveSection('quality');
+    }
+  }, [initialQualityDraft]);
 
   const liveReportRecord = reportRecord
     ? records.find((r) => r.id === reportRecord.id) || reportRecord
@@ -171,10 +210,12 @@ export const LLMEvaluationLab: React.FC<LLMEvaluationLabProps> = ({ onCopy }) =>
   };
 
   const toggleLanguage = () => {
+    const nextLang = settings.language === 'en' ? 'ar' : 'en';
     setSettings((prev) => ({
       ...prev,
-      language: prev.language === 'en' ? 'ar' : 'en',
+      language: nextLang,
     }));
+    onLanguageChange?.(nextLang);
   };
 
   return (
@@ -295,6 +336,8 @@ export const LLMEvaluationLab: React.FC<LLMEvaluationLabProps> = ({ onCopy }) =>
               onSelectRubricId={setSelectedRubricId}
               onRecordSaved={handleUpsertRecord}
               onOpenReport={setReportRecord}
+              initialDraft={initialQualityDraft}
+              onConsumeDraft={onConsumeQualityDraft}
             />
           </div>
 
@@ -364,7 +407,12 @@ export const LLMEvaluationLab: React.FC<LLMEvaluationLabProps> = ({ onCopy }) =>
               settings={settings}
               records={records}
               rubrics={rubrics}
-              onUpdateSettings={setSettings}
+              onUpdateSettings={(next) => {
+                setSettings(next);
+                if (next.language !== settings.language) {
+                  onLanguageChange?.(next.language);
+                }
+              }}
               onImportBackup={handleImportBackup}
               onClearAllData={handleClearAll}
             />

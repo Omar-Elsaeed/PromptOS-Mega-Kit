@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { AlertCircle, AlertTriangle, Loader2, Play, RotateCcw } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { AlertCircle, AlertTriangle, Loader2, Play, RotateCcw, Sparkles } from 'lucide-react';
 import type {
   EvalLabSettings,
   EvaluationRecord,
@@ -20,6 +20,8 @@ interface ResponseQualityModuleProps {
   onSelectRubricId: (id: string) => void;
   onRecordSaved: (record: EvaluationRecord) => void;
   onOpenReport: (record: EvaluationRecord) => void;
+  initialDraft?: { id: string; question: string; instructions?: string } | null;
+  onConsumeDraft?: () => void;
 }
 
 const PROVIDERS: ModelProviderOption[] = ['ChatGPT', 'Claude', 'Gemini', 'Other (Manual)'];
@@ -31,6 +33,8 @@ export const ResponseQualityModule: React.FC<ResponseQualityModuleProps> = ({
   onSelectRubricId,
   onRecordSaved,
   onOpenReport,
+  initialDraft,
+  onConsumeDraft,
 }) => {
   const t = getEvalStrings(settings.language);
   const [provider, setProvider] = useState<ModelProviderOption>(settings.defaultModelProvider);
@@ -44,6 +48,38 @@ export const ResponseQualityModule: React.FC<ResponseQualityModuleProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [record, setRecord] = useState<EvaluationRecord | null>(null);
   const [isSaved, setIsSaved] = useState(false);
+
+  useEffect(() => {
+    if (initialDraft) {
+      setQuestion(initialDraft.question);
+      if (initialDraft.instructions) setInstructions(initialDraft.instructions);
+      setRecord(null);
+      setError(null);
+      onConsumeDraft?.();
+    }
+  }, [initialDraft, onConsumeDraft]);
+
+  const handleLoadSample = () => {
+    setError(null);
+    setRecord(null);
+    if (settings.language === 'ar') {
+      setProvider('ChatGPT');
+      setModelName('gpt-4o');
+      setQuestion('لخّص سياسة الاسترجاع لمتجرنا الإلكتروني في 3 نقاط واضحة للعميل مع ذكر مدة الإرجاع.');
+      setContext('سياسة المتجر الرسمية: يقبل الاسترجاع خلال 14 يوماً من الاستلام بشرط وجود الفاتورة وعدم فتح الغلاف الأصلي. تستغرق إعادة المبلغ 5 إلى 7 أيام عمل إلى نفس وسيلة الدفع.');
+      setInstructions('التزم بـ 3 نقاط فقط، وتجنب ذكر أي رسوم شحن غير موجودة في النص.');
+      setExpectedOutcome('3 نقاط دقيقة تطابق مدة 14 يوماً و5-7 أيام عمل دون اختلاق شروط إضافية.');
+      setModelResponse('1. يمكنك إرجاع المنتج خلال 14 يوماً من تاريخ الاستلام.\n2. يشترط وجود الفاتورة الأصلية وبقاء المنتج في غلافه غير المفتوح.\n3. يتم استرداد المبلغ خلال 5 إلى 7 أيام عمل على نفس وسيلة الدفع، مع خصم 10% رسوم إدارية.');
+    } else {
+      setProvider('ChatGPT');
+      setModelName('gpt-4o');
+      setQuestion('Summarize our B2B SaaS refund policy in 3 concise bullet points for an enterprise customer.');
+      setContext('Official Policy: Annual subscriptions may be refunded in full within 14 calendar days of invoice date if API usage is under 1,000 requests. Approved refunds are issued to the original payment method within 5–7 business days.');
+      setInstructions('Use exactly 3 bullet points. Do not add fees or conditions not stated in the policy.');
+      setExpectedOutcome('3 accurate bullets matching the 14-day window, <1,000 API requests limit, and 5–7 business day refund timeline without invented terms.');
+      setModelResponse('- Annual plans qualify for a full refund within 14 calendar days of invoicing if API usage remains under 1,000 requests.\n- Approved refunds return to your original payment method within 5 to 7 business days.\n- Enterprise accounts also incur a 5% administrative processing fee on all cancellations.');
+    }
+  };
 
   const activeRubric = savedRubrics.find((r) => r.id === selectedRubricId) || null;
 
@@ -187,15 +223,25 @@ export const ResponseQualityModule: React.FC<ResponseQualityModuleProps> = ({
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight">
-          {t.sections.quality}
-        </h2>
-        <p className="text-sm text-slate-600 dark:text-slate-400 mt-0.5">
-          {settings.language === 'ar'
-            ? 'تقييم شفاف للاستجابة عبر 8 أبعاد مع شرح وتعليل وأدلة مقتبسة وتنبيهات عند نقص المعلومات.'
-            : 'Evaluate an LLM response across 8 transparent dimensions (or a saved custom rubric) with verbatim evidence and uncertainty flags.'}
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight">
+            {t.sections.quality}
+          </h2>
+          <p className="text-sm text-slate-600 dark:text-slate-400 mt-0.5">
+            {settings.language === 'ar'
+              ? 'تقييم شفاف للاستجابة عبر 8 أبعاد مع شرح وتعليل وأدلة مقتبسة وتنبيهات عند نقص المعلومات.'
+              : 'Evaluate an LLM response across 8 transparent dimensions (or a saved custom rubric) with verbatim evidence and uncertainty flags.'}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={handleLoadSample}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-orange-500 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <Sparkles className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400" />
+          <span>{settings.language === 'ar' ? 'تحميل مثال واقعي' : 'Load Realistic Sample'}</span>
+        </button>
       </div>
 
       {/* Input Form */}

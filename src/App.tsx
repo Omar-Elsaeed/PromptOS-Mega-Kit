@@ -1,42 +1,79 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { TabType, PromptItem } from './types';
 import { Navbar } from './components/Navbar';
 import { Hero } from './components/Hero';
-import { PromptLibrary } from './components/PromptLibrary';
-import { Fable5Guide } from './components/Fable5Guide';
-import { LangChainStudio } from './components/LangChainStudio';
-import { CrewAIStudio } from './components/CrewAIStudio';
-import { EvalsStudio } from './components/EvalsStudio';
-import { FineTuningStudio } from './components/FineTuningStudio';
-import { AutomationBuilder } from './components/AutomationBuilder';
-import { AgentBlueprintBuilder } from './components/AgentBlueprintBuilder';
-import { ClaudeSkillStudio, PromptToSkillPayload } from './components/ClaudeSkillStudio';
-import { ModelCompareStudio } from './components/ModelCompareStudio';
-import { AgentPlayground } from './components/AgentPlayground';
-import { CommunityHub } from './components/CommunityHub';
-import { KnowledgePortal } from './components/KnowledgePortal';
-import { PromptStore } from './components/PromptStore';
-import { StrategicBlueprint } from './components/StrategicBlueprint';
-import { SmartBuilderWizard } from './components/SmartBuilderWizard';
-import { BedrockAgentStudio } from './components/BedrockAgentStudio';
-import { SavedDrawers } from './components/SavedDrawers';
 import { Footer } from './components/Footer';
-import { OnboardingTour } from './components/OnboardingTour';
 import { Sidebar } from './components/Sidebar';
 import { BreadcrumbNav } from './components/BreadcrumbNav';
-import { AnalyzeWebsiteModal } from './components/AnalyzeWebsiteModal';
-import { SettingsModal } from './components/SettingsModal';
-import { CheckCircle2, Copy } from 'lucide-react';
-import { CarouselStudio } from './components/CarouselStudio';
-import { GrowthUpgradeHub } from './components/GrowthUpgradeHub';
-import { LLMEvaluationLab } from './components/eval-lab/LLMEvaluationLab';
+import { CheckCircle2 } from 'lucide-react';
+import type { PromptToSkillPayload } from './components/ClaudeSkillStudio';
+import type { EvalLabQualityDraft } from './components/eval-lab/LLMEvaluationLab';
+import type { EvalLabSection } from './types/evalLab';
+import { SkeletonLine, WorkspaceErrorBoundary } from './components/ui/DesignSystem';
 import { Analytics } from '@vercel/analytics/react';
+
+// Code-split all 20 workspaces so initial JS shell stays lean (~60 kB) and deep-links (/?tab=...) never download unrelated datasets
+const PromptLibrary = lazy(() => import('./components/PromptLibrary').then((m) => ({ default: m.PromptLibrary })));
+const Fable5Guide = lazy(() => import('./components/Fable5Guide').then((m) => ({ default: m.Fable5Guide })));
+const LangChainStudio = lazy(() => import('./components/LangChainStudio').then((m) => ({ default: m.LangChainStudio })));
+const CrewAIStudio = lazy(() => import('./components/CrewAIStudio').then((m) => ({ default: m.CrewAIStudio })));
+const EvalsStudio = lazy(() => import('./components/EvalsStudio').then((m) => ({ default: m.EvalsStudio })));
+const FineTuningStudio = lazy(() => import('./components/FineTuningStudio').then((m) => ({ default: m.FineTuningStudio })));
+const AutomationBuilder = lazy(() => import('./components/AutomationBuilder').then((m) => ({ default: m.AutomationBuilder })));
+const AgentBlueprintBuilder = lazy(() => import('./components/AgentBlueprintBuilder').then((m) => ({ default: m.AgentBlueprintBuilder })));
+const ClaudeSkillStudio = lazy(() => import('./components/ClaudeSkillStudio').then((m) => ({ default: m.ClaudeSkillStudio })));
+const ModelCompareStudio = lazy(() => import('./components/ModelCompareStudio').then((m) => ({ default: m.ModelCompareStudio })));
+const AgentPlayground = lazy(() => import('./components/AgentPlayground').then((m) => ({ default: m.AgentPlayground })));
+const CommunityHub = lazy(() => import('./components/CommunityHub').then((m) => ({ default: m.CommunityHub })));
+const KnowledgePortal = lazy(() => import('./components/KnowledgePortal').then((m) => ({ default: m.KnowledgePortal })));
+const PromptStore = lazy(() => import('./components/PromptStore').then((m) => ({ default: m.PromptStore })));
+const StrategicBlueprint = lazy(() => import('./components/StrategicBlueprint').then((m) => ({ default: m.StrategicBlueprint })));
+const SmartBuilderWizard = lazy(() => import('./components/SmartBuilderWizard').then((m) => ({ default: m.SmartBuilderWizard })));
+const BedrockAgentStudio = lazy(() => import('./components/BedrockAgentStudio').then((m) => ({ default: m.BedrockAgentStudio })));
+const CarouselStudio = lazy(() => import('./components/CarouselStudio').then((m) => ({ default: m.CarouselStudio })));
+const GrowthUpgradeHub = lazy(() => import('./components/GrowthUpgradeHub').then((m) => ({ default: m.GrowthUpgradeHub })));
+const LLMEvaluationLab = lazy(() =>
+  import('./components/eval-lab/LLMEvaluationLab').then((m) => ({ default: m.LLMEvaluationLab }))
+);
+
+// Code-split secondary drawers and modals (mounted only when opened)
+const SavedDrawers = lazy(() => import('./components/SavedDrawers').then((m) => ({ default: m.SavedDrawers })));
+const OnboardingTour = lazy(() => import('./components/OnboardingTour').then((m) => ({ default: m.OnboardingTour })));
+const AnalyzeWebsiteModal = lazy(() =>
+  import('./components/AnalyzeWebsiteModal').then((m) => ({ default: m.AnalyzeWebsiteModal }))
+);
+const SettingsModal = lazy(() => import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal })));
+const CommandPalette = lazy(() => import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette })));
 
 const VALID_TABS: TabType[] = [
   'library', 'fable5', 'builder', 'bedrock', 'langchain', 'crewai',
   'evals', 'eval-lab', 'finetuning', 'automation', 'agents', 'skills', 'compare',
   'playground', 'community', 'knowledge', 'store', 'blueprint', 'carousel', 'growth'
 ];
+
+const WorkspaceLoadingFallback: React.FC = () => (
+  <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-5" role="status" aria-label="Loading workspace">
+    <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#171514] p-6 space-y-3">
+      <SkeletonLine className="w-40 h-4" />
+      <SkeletonLine className="w-2/3 h-6" />
+      <SkeletonLine className="w-full max-w-xl h-3.5" />
+    </div>
+    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#171514] p-5 space-y-3">
+        <SkeletonLine className="w-24 h-4" />
+        <SkeletonLine className="w-full h-16" />
+      </div>
+      <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#171514] p-5 space-y-3">
+        <SkeletonLine className="w-28 h-4" />
+        <SkeletonLine className="w-full h-16" />
+      </div>
+      <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#171514] p-5 space-y-3">
+        <SkeletonLine className="w-20 h-4" />
+        <SkeletonLine className="w-full h-16" />
+      </div>
+    </div>
+  </div>
+);
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabType>(() => {
@@ -54,7 +91,31 @@ export default function App() {
     }
     return 'library';
   });
-  const [theme, setTheme] = useState<'light' | 'dark'>('light');
+
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    try {
+      const saved = localStorage.getItem('promptos_theme');
+      if (saved === 'dark' || saved === 'light') return saved;
+    } catch {
+      // ignore
+    }
+    return 'light';
+  });
+
+  const [language, setLanguage] = useState<'en' | 'ar'>(() => {
+    try {
+      const savedLang = localStorage.getItem('promptos_language');
+      if (savedLang === 'ar' || savedLang === 'en') return savedLang;
+      const evalSettingsRaw = localStorage.getItem('promptos_eval_lab_settings_v1');
+      if (evalSettingsRaw) {
+        const parsed = JSON.parse(evalSettingsRaw);
+        if (parsed?.language === 'ar' || parsed?.language === 'en') return parsed.language;
+      }
+    } catch {
+      // ignore
+    }
+    return 'en';
+  });
 
   // Favorites & History state
   const [favorites, setFavorites] = useState<PromptItem[]>(() => {
@@ -87,12 +148,16 @@ export default function App() {
   const [targetSkillId, setTargetSkillId] = useState<string | undefined>(undefined);
   const [builderInitialNiche, setBuilderInitialNiche] = useState<string>('AI Engineering');
   const [builderMode, setBuilderMode] = useState<'quick' | 'pro'>('quick');
+  const [evalLabSection, setEvalLabSection] = useState<EvalLabSection>('dashboard');
+  const [evalLabQualityDraft, setEvalLabQualityDraft] = useState<EvalLabQualityDraft | null>(null);
+  const [focusLibraryPromptId, setFocusLibraryPromptId] = useState<string | null>(null);
 
-  // Global search state synced across Header and Prompt Library
+  // Global search & command palette state
   const [globalSearchQuery, setGlobalSearchQuery] = useState<string>('');
   const [selectedLibraryNiche, setSelectedLibraryNiche] = useState<string>('all');
+  const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState<boolean>(false);
 
-  // Onboarding Feature Tour Modal state
+  // Onboarding Feature Tour Modal state (opt-in rather than interrupting first-time load)
   const [isTourOpen, setIsTourOpen] = useState(false);
 
   // Floating Quick Action Modals state
@@ -103,29 +168,52 @@ export default function App() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
 
-  // Auto-launch tour for first-time visitors if not yet completed
+  // Global Cmd+K / Ctrl+K listener for Command Palette
   useEffect(() => {
-    try {
-      const hasCompleted = localStorage.getItem('promptos_onboarding_completed');
-      if (!hasCompleted) {
-        const timer = setTimeout(() => {
-          setIsTourOpen(true);
-        }, 1200);
-        return () => clearTimeout(timer);
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsCommandPaletteOpen((prev) => !prev);
       }
-    } catch (e) {
-      console.error(e);
-    }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  // Sync theme with document element
+  // Sync theme with document element & persist
   useEffect(() => {
     if (theme === 'dark') {
       document.documentElement.classList.add('dark');
     } else {
       document.documentElement.classList.remove('dark');
     }
+    try {
+      localStorage.setItem('promptos_theme', theme);
+    } catch {
+      // ignore
+    }
   }, [theme]);
+
+  // Sync global language + RTL/LTR direction across entire workspace and Eval Lab settings
+  useEffect(() => {
+    document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr';
+    document.documentElement.lang = language;
+    try {
+      localStorage.setItem('promptos_language', language);
+      const raw = localStorage.getItem('promptos_eval_lab_settings_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.language !== language) {
+          localStorage.setItem(
+            'promptos_eval_lab_settings_v1',
+            JSON.stringify({ ...parsed, language })
+          );
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }, [language]);
 
   // Sync activeTab with URL history
   useEffect(() => {
@@ -187,6 +275,12 @@ export default function App() {
     }, 3000);
   };
 
+  const handleToggleLanguage = () => {
+    const next = language === 'en' ? 'ar' : 'en';
+    setLanguage(next);
+    showToast(next === 'ar' ? 'تم التبديل إلى العربية (RTL)' : 'Switched interface to English (LTR)');
+  };
+
   const handleCopy = async (text: string, title: string) => {
     try {
       if (navigator.clipboard) {
@@ -230,6 +324,16 @@ export default function App() {
     showToast('Recent history cleared');
   };
 
+  const handleOpenAndExpandPrompt = (prompt: PromptItem) => {
+    setGlobalSearchQuery(prompt.title);
+    setFocusLibraryPromptId(prompt.id);
+    setActiveTab('library');
+    setTimeout(() => {
+      const el = document.getElementById('library-search-input') || document.getElementById('prompt-library-grid');
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 100);
+  };
+
   // Cross-Navigation handlers
   const handleCustomizeInBuilder = (prompt: PromptItem) => {
     setBuilderInitialNiche(prompt.niche);
@@ -238,7 +342,7 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleUseInAutomation = (prompt: PromptItem) => {
+  const handleUseInAutomation = (_prompt: PromptItem) => {
     setActiveTab('automation');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -261,8 +365,29 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleEvaluatePromptInLab = (prompt: PromptItem, promptText: string) => {
+    setEvalLabQualityDraft({
+      id: `${prompt.id}-${Date.now()}`,
+      question: `${prompt.title} (${prompt.niche} · ${prompt.role})`,
+      instructions: promptText,
+    });
+    setEvalLabSection('quality');
+    setActiveTab('eval-lab');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    showToast(`Loaded "${prompt.title}" into LLM Evaluation Lab`);
+  };
+
+  const handleOpenEvalLabSection = (section: EvalLabSection) => {
+    setEvalLabSection(section);
+    setActiveTab('eval-lab');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   return (
-    <div className="min-h-screen bg-[#fafafc] text-slate-900 flex flex-col font-sans transition-colors duration-200 selection:bg-orange-500/20 selection:text-orange-900">
+    <div
+      dir={language === 'ar' ? 'rtl' : 'ltr'}
+      className="min-h-screen bg-[#fafaf9] dark:bg-[#0c0a09] text-zinc-900 dark:text-zinc-100 flex flex-col font-sans transition-colors duration-200 selection:bg-orange-500/20 selection:text-orange-900 dark:selection:text-orange-200 overflow-x-clip"
+    >
       {/* Navigation Bar */}
       <Navbar
         activeTab={activeTab}
@@ -282,30 +407,24 @@ export default function App() {
         historyCount={history.length}
         theme={theme}
         onToggleTheme={() => setTheme(theme === 'light' ? 'dark' : 'light')}
+        language={language}
+        onToggleLanguage={handleToggleLanguage}
         onOpenFavorites={() => setSavedDrawerType('favorites')}
         onOpenHistory={() => setSavedDrawerType('history')}
         onOpenSettings={() => setIsSettingsOpen(true)}
+        onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
         onStartTour={() => setIsTourOpen(true)}
         onOpenTour={() => setIsTourOpen(true)}
         searchQuery={globalSearchQuery}
         onSearchChange={setGlobalSearchQuery}
-        onSelectPrompt={(prompt) => {
-          setGlobalSearchQuery(prompt.title);
-          setActiveTab('library');
-          setTimeout(() => {
-            const el = document.getElementById('library-search-input') || document.getElementById('prompt-library-grid');
-            if (el) {
-              el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            }
-          }, 100);
-        }}
+        onSelectPrompt={handleOpenAndExpandPrompt}
         onCopy={handleCopy}
         onTestInPlayground={handleTestInPlayground}
       />
 
-      {/* Main Content Layout with Left-Side Bar Navigation */}
-      <div className="flex-1 flex w-full relative">
-        {/* Left Sidebar */}
+      {/* Main Content Layout with Sidebar Navigation */}
+      <div className="flex-1 flex w-full relative min-w-0">
+        {/* Sidebar */}
         <Sidebar
           activeTab={activeTab}
           onSelectTab={(tab) => {
@@ -325,6 +444,7 @@ export default function App() {
           }}
           favoritesCount={favorites.length}
           historyCount={history.length}
+          language={language}
         />
 
         {/* Center / Main Content Column */}
@@ -343,199 +463,273 @@ export default function App() {
             onOpenSettings={() => setIsSettingsOpen(true)}
             onOpenTour={() => setIsTourOpen(true)}
             onCopyNotice={(msg) => showToast(msg)}
+            language={language}
           />
 
-          <main className="flex-1">
-            {/* Render Tab Views */}
-            {activeTab === 'library' && (
-              <>
-                <Hero
-                  onQuickStart={() => {
-                    setBuilderMode('quick');
-                    setActiveTab('builder');
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  onExploreFable5={() => {
-                    setActiveTab('fable5');
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  onOpenTour={() => setIsTourOpen(true)}
-                  onOpenGrowth={() => {
-                    setActiveTab('growth');
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  onSelectNiche={(niche) => {
-                    setSelectedLibraryNiche(niche);
-                    const el = document.getElementById('library-search-input');
-                    if (el) el.scrollIntoView({ behavior: 'smooth' });
-                  }}
-                />
-                <PromptLibrary
-                  onCopy={handleCopy}
-                  onSaveFavorite={toggleFavorite}
-                  isFavorite={isFavorite}
-                  onAddToHistory={addToHistory}
-                  onCustomizeInBuilder={handleCustomizeInBuilder}
-                  onUseInAutomation={handleUseInAutomation}
-                  onTestInPlayground={handleTestInPlayground}
-                  onSelectSkill={handleSelectSkill}
-                  onGenerateSkill={handleGenerateSkillFromPrompt}
-                  searchQuery={globalSearchQuery}
-                  onSearchChange={setGlobalSearchQuery}
-                  selectedNiche={selectedLibraryNiche}
-                  onSelectNiche={setSelectedLibraryNiche}
-                  onNavigateToFineTuning={() => {
-                    setActiveTab('finetuning');
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                />
-              </>
-            )}
+          <main className="flex-1 min-w-0 promptos-studio-canvas">
+            <WorkspaceErrorBoundary resetKey={activeTab}>
+              {/* Primary Workspace: Hero paints immediately while PromptLibrary loads in its own split chunk */}
+              {activeTab === 'library' && (
+                <>
+                  <Hero
+                    onQuickStart={() => {
+                      setBuilderMode('quick');
+                      setActiveTab('builder');
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    onExploreFable5={() => {
+                      setActiveTab('fable5');
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    onOpenEvalLab={() => handleOpenEvalLabSection('dashboard')}
+                    onOpenEvalHistory={() => handleOpenEvalLabSection('history')}
+                    onOpenTour={() => setIsTourOpen(true)}
+                    onOpenGrowth={() => {
+                      setActiveTab('growth');
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    onSelectNiche={(niche) => {
+                      setSelectedLibraryNiche(niche);
+                      const el = document.getElementById('library-search-input');
+                      if (el) el.scrollIntoView({ behavior: 'smooth' });
+                    }}
+                    onOpenFavorites={() => setSavedDrawerType('favorites')}
+                    onOpenHistory={() => setSavedDrawerType('history')}
+                    onSelectRecentPrompt={handleOpenAndExpandPrompt}
+                    favoritesCount={favorites.length}
+                    recentPrompts={history}
+                    language={language}
+                  />
+                  <Suspense fallback={<WorkspaceLoadingFallback />}>
+                    <PromptLibrary
+                      onCopy={handleCopy}
+                      onSaveFavorite={toggleFavorite}
+                      isFavorite={isFavorite}
+                      onAddToHistory={addToHistory}
+                      onCustomizeInBuilder={handleCustomizeInBuilder}
+                      onUseInAutomation={handleUseInAutomation}
+                      onTestInPlayground={handleTestInPlayground}
+                      onSelectSkill={handleSelectSkill}
+                      onGenerateSkill={handleGenerateSkillFromPrompt}
+                      onEvaluateInLab={handleEvaluatePromptInLab}
+                      searchQuery={globalSearchQuery}
+                      onSearchChange={setGlobalSearchQuery}
+                      selectedNiche={selectedLibraryNiche}
+                      onSelectNiche={setSelectedLibraryNiche}
+                      focusPromptId={focusLibraryPromptId}
+                      onConsumeFocusPrompt={() => setFocusLibraryPromptId(null)}
+                      language={language}
+                      onNavigateToFineTuning={() => {
+                        setActiveTab('finetuning');
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                    />
+                  </Suspense>
+                </>
+              )}
 
-            {activeTab === 'fable5' && (
-              <Fable5Guide
-                onOpenQuickBuild={() => {
-                  setBuilderMode('quick');
-                  setActiveTab('builder');
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
-                onOpenProBuild={() => {
-                  setBuilderMode('pro');
-                  setActiveTab('builder');
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
-                onCopy={handleCopy}
-              />
-            )}
+              {/* Code-split Secondary Workspaces */}
+              {activeTab !== 'library' && (
+                <Suspense fallback={<WorkspaceLoadingFallback />}>
+                {activeTab === 'fable5' && (
+                  <Fable5Guide
+                    onOpenQuickBuild={() => {
+                      setBuilderMode('quick');
+                      setActiveTab('builder');
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    onOpenProBuild={() => {
+                      setBuilderMode('pro');
+                      setActiveTab('builder');
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    onCopy={handleCopy}
+                  />
+                )}
 
-            {activeTab === 'builder' && (
-              <SmartBuilderWizard
-                onCopy={handleCopy}
-                initialNiche={builderInitialNiche}
-                initialMode={builderMode}
-                onOpenTour={() => setIsTourOpen(true)}
-              />
-            )}
+                {activeTab === 'builder' && (
+                  <SmartBuilderWizard
+                    onCopy={handleCopy}
+                    initialNiche={builderInitialNiche}
+                    initialMode={builderMode}
+                    onOpenTour={() => setIsTourOpen(true)}
+                  />
+                )}
 
-            {activeTab === 'bedrock' && <BedrockAgentStudio onCopy={handleCopy} />}
-            {activeTab === 'langchain' && <LangChainStudio onCopy={handleCopy} />}
-            {activeTab === 'crewai' && <CrewAIStudio onCopy={handleCopy} />}
-            {activeTab === 'evals' && <EvalsStudio onCopy={handleCopy} />}
-            {activeTab === 'eval-lab' && (
-              <LLMEvaluationLab onCopy={(text) => handleCopy(text, 'Evaluation Report')} />
+                {activeTab === 'bedrock' && <BedrockAgentStudio onCopy={handleCopy} />}
+                {activeTab === 'langchain' && <LangChainStudio onCopy={handleCopy} />}
+                {activeTab === 'crewai' && <CrewAIStudio onCopy={handleCopy} />}
+                {activeTab === 'evals' && <EvalsStudio onCopy={handleCopy} />}
+                {activeTab === 'eval-lab' && (
+                  <div className="px-4 sm:px-6 py-6">
+                    <LLMEvaluationLab
+                      onCopy={(text) => handleCopy(text, 'Evaluation Report')}
+                      initialSection={evalLabSection}
+                      initialQualityDraft={evalLabQualityDraft}
+                      onConsumeQualityDraft={() => setEvalLabQualityDraft(null)}
+                      language={language}
+                      onLanguageChange={setLanguage}
+                    />
+                  </div>
+                )}
+                {activeTab === 'finetuning' && <FineTuningStudio onCopy={handleCopy} />}
+                {activeTab === 'automation' && <AutomationBuilder onCopy={handleCopy} />}
+                {activeTab === 'agents' && <AgentBlueprintBuilder onCopy={handleCopy} />}
+                {activeTab === 'skills' && (
+                  <ClaudeSkillStudio
+                    onCopy={handleCopy}
+                    onNotify={showToast}
+                    initialSkillId={targetSkillId}
+                    initialPrompt={targetPromptForSkill}
+                    onClearInitialPrompt={() => setTargetPromptForSkill(null)}
+                  />
+                )}
+                {activeTab === 'compare' && (
+                  <ModelCompareStudio
+                    onCopy={handleCopy}
+                    onOpenTour={() => setIsTourOpen(true)}
+                  />
+                )}
+                {activeTab === 'playground' && (
+                  <AgentPlayground onCopy={handleCopy} initialPrompt={targetPromptForPlayground} />
+                )}
+                {activeTab === 'community' && <CommunityHub onCopy={handleCopy} />}
+                {activeTab === 'knowledge' && <KnowledgePortal onCopy={handleCopy} />}
+                {activeTab === 'store' && <PromptStore onCopy={handleCopy} />}
+                {activeTab === 'blueprint' && (
+                  <StrategicBlueprint
+                    onCopy={handleCopy}
+                    onOpenGrowth={() => {
+                      setActiveTab('growth');
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                  />
+                )}
+                {activeTab === 'carousel' && <CarouselStudio onCopy={handleCopy} />}
+                {activeTab === 'growth' && <GrowthUpgradeHub onCopy={handleCopy} />}
+              </Suspense>
             )}
-            {activeTab === 'finetuning' && <FineTuningStudio onCopy={handleCopy} />}
-            {activeTab === 'automation' && <AutomationBuilder onCopy={handleCopy} />}
-            {activeTab === 'agents' && <AgentBlueprintBuilder onCopy={handleCopy} />}
-            {activeTab === 'skills' && (
-              <ClaudeSkillStudio
-                onCopy={handleCopy}
-                onNotify={showToast}
-                initialSkillId={targetSkillId}
-                initialPrompt={targetPromptForSkill}
-                onClearInitialPrompt={() => setTargetPromptForSkill(null)}
-              />
-            )}
-            {activeTab === 'compare' && (
-              <ModelCompareStudio
-                onCopy={handleCopy}
-                onOpenTour={() => setIsTourOpen(true)}
-              />
-            )}
-            {activeTab === 'playground' && <AgentPlayground onCopy={handleCopy} initialPrompt={targetPromptForPlayground} />}
-            {activeTab === 'community' && <CommunityHub onCopy={handleCopy} />}
-            {activeTab === 'knowledge' && <KnowledgePortal onCopy={handleCopy} />}
-            {activeTab === 'store' && <PromptStore onCopy={handleCopy} />}
-            {activeTab === 'blueprint' && (
-              <StrategicBlueprint
-                onCopy={handleCopy}
-                onOpenGrowth={() => {
-                  setActiveTab('growth');
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
-              />
-            )}
-            {activeTab === 'carousel' && <CarouselStudio onCopy={handleCopy} />}
-            {activeTab === 'growth' && <GrowthUpgradeHub onCopy={handleCopy} />}
+            </WorkspaceErrorBoundary>
           </main>
 
           {/* Footer */}
-          <Footer onNavigate={(tab) => { setActiveTab(tab as TabType); window.scrollTo({ top: 0, behavior: 'smooth' }); }} />
+          <Footer
+            language={language}
+            onNavigate={(tab) => {
+              setActiveTab(tab as TabType);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+          />
         </div>
       </div>
 
-      {/* Favorites & History Drawer */}
-      <SavedDrawers
-        isOpen={savedDrawerType !== null}
-        type={savedDrawerType || 'favorites'}
-        onClose={() => setSavedDrawerType(null)}
-        items={savedDrawerType === 'favorites' ? favorites : history}
-        onCopy={handleCopy}
-        onRemoveFavorite={toggleFavorite}
-        onClearHistory={handleClearHistory}
-        onTestInPlayground={handleTestInPlayground}
-        onCustomizeInBuilder={handleCustomizeInBuilder}
-      />
+      {/* Lazy-Loaded Drawers & Modals */}
+      <Suspense fallback={null}>
+        {savedDrawerType !== null && (
+          <SavedDrawers
+            isOpen={true}
+            type={savedDrawerType}
+            onClose={() => setSavedDrawerType(null)}
+            items={savedDrawerType === 'favorites' ? favorites : history}
+            onCopy={handleCopy}
+            onRemoveFavorite={toggleFavorite}
+            onClearHistory={handleClearHistory}
+            onTestInPlayground={handleTestInPlayground}
+            onCustomizeInBuilder={handleCustomizeInBuilder}
+            onEvaluateInLab={handleEvaluatePromptInLab}
+            language={language}
+          />
+        )}
 
-      {/* Onboarding Tour Modal */}
-      <OnboardingTour
-        isOpen={isTourOpen}
-        onClose={() => setIsTourOpen(false)}
-        onNavigateToTab={(tab) => {
-          setActiveTab(tab as TabType);
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }}
-      />
+        {isTourOpen && (
+          <OnboardingTour
+            isOpen={isTourOpen}
+            onClose={() => setIsTourOpen(false)}
+            onNavigateToTab={(tab) => {
+              setActiveTab(tab as TabType);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+          />
+        )}
 
-      {/* Analyze Website Modal (Quick Action) */}
-      <AnalyzeWebsiteModal
-        isOpen={isAnalyzeWebsiteOpen}
-        onClose={() => setIsAnalyzeWebsiteOpen(false)}
-        onCustomizeInBuilder={(prompt) => {
-          handleCustomizeInBuilder({
-            id: 'analyzed-website-intel',
-            title: 'Website Intelligence & Reverse-Engineered Prompt',
-            niche: 'Software Architecture',
-            role: 'Principal Platform Architect',
-            difficulty: 'Expert',
-            framework: 'Ruben Fable 5',
-            downloads: 1,
-            price: 0,
-            icon: '🌐',
-            prompt
-          });
-        }}
-        onCopy={handleCopy}
-      />
+        {isAnalyzeWebsiteOpen && (
+          <AnalyzeWebsiteModal
+            isOpen={isAnalyzeWebsiteOpen}
+            onClose={() => setIsAnalyzeWebsiteOpen(false)}
+            onCustomizeInBuilder={(prompt) => {
+              handleCustomizeInBuilder({
+                id: 'analyzed-website-intel',
+                title: 'Website Intelligence & Reverse-Engineered Prompt',
+                niche: 'Software Architecture',
+                role: 'Principal Platform Architect',
+                difficulty: 'Expert',
+                framework: 'Ruben Fable 5',
+                downloads: 1,
+                price: 0,
+                icon: '🌐',
+                prompt,
+              });
+            }}
+            onCopy={handleCopy}
+          />
+        )}
 
-      {/* Settings Modal (Quick Action) */}
-      <SettingsModal
-        isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
-        theme={theme}
-        onToggleTheme={() => setTheme(theme === 'light' ? 'dark' : 'light')}
-        onResetTour={() => setIsTourOpen(true)}
-        onClearHistory={handleClearHistory}
-        onClearFavorites={() => {
-          setFavorites([]);
-          try {
-            localStorage.setItem('promptos_favorites_v1', '[]');
-          } catch (e) {
-            console.error(e);
-          }
-        }}
-        favoritesCount={favorites.length}
-        historyCount={history.length}
-      />
+        {isSettingsOpen && (
+          <SettingsModal
+            isOpen={isSettingsOpen}
+            onClose={() => setIsSettingsOpen(false)}
+            theme={theme}
+            onToggleTheme={() => setTheme(theme === 'light' ? 'dark' : 'light')}
+            language={language}
+            onToggleLanguage={handleToggleLanguage}
+            onResetTour={() => setIsTourOpen(true)}
+            onClearHistory={handleClearHistory}
+            onClearFavorites={() => {
+              setFavorites([]);
+              try {
+                localStorage.setItem('ai_precision_favorites', '[]');
+              } catch (e) {
+                console.error(e);
+              }
+              showToast('Saved favorites cleared');
+            }}
+            favoritesCount={favorites.length}
+            historyCount={history.length}
+          />
+        )}
+
+        {isCommandPaletteOpen && (
+          <CommandPalette
+            isOpen={isCommandPaletteOpen}
+            onClose={() => setIsCommandPaletteOpen(false)}
+            activeTab={activeTab}
+            theme={theme}
+            onToggleTheme={() => setTheme(theme === 'light' ? 'dark' : 'light')}
+            language={language}
+            onToggleLanguage={handleToggleLanguage}
+            onSelectTab={(tab) => {
+              setActiveTab(tab);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onOpenEvalLabSection={handleOpenEvalLabSection}
+            onOpenFavorites={() => setSavedDrawerType('favorites')}
+            onOpenHistory={() => setSavedDrawerType('history')}
+            onOpenSettings={() => setIsSettingsOpen(true)}
+            onOpenTour={() => setIsTourOpen(true)}
+            onSelectPrompt={handleOpenAndExpandPrompt}
+            onCopy={handleCopy}
+            onTestInPlayground={handleTestInPlayground}
+            onEvaluatePrompt={handleEvaluatePromptInLab}
+          />
+        )}
+      </Suspense>
 
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 animate-in fade-in slide-in-from-bottom-5 duration-200">
-          <div className="px-4 py-3 rounded-2xl bg-white text-slate-900 text-xs font-bold shadow-2xl flex items-center gap-2.5 border border-orange-200 shadow-orange-500/10">
-            <div className="w-5 h-5 rounded-full bg-gradient-to-r from-orange-500 to-red-500 flex items-center justify-center text-white shrink-0">
-              <CheckCircle2 className="w-3.5 h-3.5" />
-            </div>
-            <span className="truncate max-w-sm font-semibold">{toastMessage}</span>
+        <div className="fixed bottom-6 end-6 z-50">
+          <div className="px-4 py-3 rounded-xl bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-semibold shadow-xl flex items-center gap-2.5 border border-zinc-800 dark:border-zinc-200">
+            <CheckCircle2 className="w-4 h-4 text-[#E85D26] shrink-0" />
+            <span className="truncate max-w-xs sm:max-w-sm">{toastMessage}</span>
           </div>
         </div>
       )}

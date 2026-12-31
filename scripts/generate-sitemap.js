@@ -18,6 +18,7 @@ const SITEMAP_ROUTES = [
   { path: 'langchain', changefreq: 'weekly', priority: '0.8' },
   { path: 'crewai', changefreq: 'weekly', priority: '0.8' },
   { path: 'evals', changefreq: 'weekly', priority: '0.8' },
+  { path: 'eval-lab', changefreq: 'weekly', priority: '0.9' },
   { path: 'finetuning', changefreq: 'weekly', priority: '0.8' },
   { path: 'automation', changefreq: 'weekly', priority: '0.8' },
   { path: 'agents', changefreq: 'weekly', priority: '0.8' },
@@ -28,6 +29,8 @@ const SITEMAP_ROUTES = [
   { path: 'community', changefreq: 'weekly', priority: '0.7' },
   { path: 'store', changefreq: 'weekly', priority: '0.7' },
   { path: 'blueprint', changefreq: 'weekly', priority: '0.7' },
+  { path: 'carousel', changefreq: 'weekly', priority: '0.7' },
+  { path: 'growth', changefreq: 'weekly', priority: '0.8' },
 ];
 
 function generateSitemapXML(baseUrl) {

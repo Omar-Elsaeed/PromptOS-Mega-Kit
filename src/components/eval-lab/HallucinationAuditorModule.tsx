@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertCircle, Globe, Loader2, Play, RotateCcw } from 'lucide-react';
+import { AlertCircle, Globe, Loader2, Play, RotateCcw, Sparkles } from 'lucide-react';
 import type {
   ClaimClassification,
   EvalLabSettings,
@@ -154,6 +154,24 @@ export const HallucinationAuditorModule: React.FC<HallucinationAuditorModuleProp
     setIsSaved(false);
   };
 
+  const handleLoadSample = () => {
+    setError(null);
+    setRecord(null);
+    if (settings.language === 'ar') {
+      setProvider('ChatGPT');
+      setModelName('gpt-4o');
+      setQuestion('ما أبرز أرقام التقرير الفصلي للشركة؟');
+      setReferenceMaterial('التقرير الفصلي للربع الثاني: بلغت الإيرادات 4.2 مليون دولار بنمو سنوي 18%، وارتفع عدد العملاء النشطين إلى 310 شركات في الشرق الأوسط وأوروبا.');
+      setModelResponse('حققت الشركة إيرادات قدرها 4.2 مليون دولار بنمو سنوي 18%، مع انضمام 450 عميلاً جديداً وتصنيفها كأسرع شركة نمواً في المنطقة.');
+    } else {
+      setProvider('ChatGPT');
+      setModelName('gpt-4o');
+      setQuestion('What were the headline Q2 metrics in our investor memo?');
+      setReferenceMaterial('Q2 Investor Memo: Quarterly revenue reached $4.2M (+18% YoY). Active enterprise customers grew to 310 accounts across MENA and Europe. Net dollar retention was 112%.');
+      setModelResponse('Q2 revenue reached $4.2M (+18% YoY) across 310 active enterprise accounts. Net dollar retention jumped to 128%, making it the highest retention rate in the SaaS industry this year.');
+    }
+  };
+
   const aiResult = record?.aiAssessment as HallucinationAuditResult | undefined;
   const visibleFindings = aiResult
     ? aiResult.findings.filter((f) => filterClass === 'all' || f.classification === filterClass)
@@ -161,15 +179,25 @@ export const HallucinationAuditorModule: React.FC<HallucinationAuditorModuleProp
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight">
-          {t.sections.hallucination}
-        </h2>
-        <p className="text-sm text-slate-600 dark:text-slate-400 mt-0.5">
-          {settings.language === 'ar'
-            ? 'تفكيك الاستجابة إلى ادعاءات فردية والتمييز الصارم بين الأدلة المؤيدة والمتناقضة وغير المدعومة وما يتطلب تحققاً خارجياً.'
-            : 'Extract atomic factual claims and strictly separate evidence-supported, contradicted, unsupported, external-verification-needed, and opinion statements.'}
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight">
+            {t.sections.hallucination}
+          </h2>
+          <p className="text-sm text-slate-600 dark:text-slate-400 mt-0.5">
+            {settings.language === 'ar'
+              ? 'تفكيك الاستجابة إلى ادعاءات فردية والتمييز الصارم بين الأدلة المؤيدة والمتناقضة وغير المدعومة وما يتطلب تحققاً خارجياً.'
+              : 'Extract atomic factual claims and strictly separate evidence-supported, contradicted, unsupported, external-verification-needed, and opinion statements.'}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={handleLoadSample}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-orange-500 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <Sparkles className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400" />
+          <span>{settings.language === 'ar' ? 'تحميل مثال واقعي' : 'Load Realistic Sample'}</span>
+        </button>
       </div>
 
       {/* Mandatory Safeguard Disclosure */}

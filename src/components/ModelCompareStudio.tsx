@@ -202,14 +202,13 @@ Provide strict JSON output:
         </div>
 
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-4 text-xs text-slate-500">
-            <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-orange-500" />
-              <strong>Model A:</strong> Gemini 2.5 Flash
+          <div className="flex items-center flex-wrap gap-3 text-xs text-slate-500">
+            <span>
+              <strong className="text-zinc-900 dark:text-zinc-100">Model A:</strong> Gemini 2.5 Flash
             </span>
-            <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-red-500" />
-              <strong>Model B:</strong> Gemini 2.5 Pro
+            <span aria-hidden="true">·</span>
+            <span>
+              <strong className="text-zinc-900 dark:text-zinc-100">Model B:</strong> Gemini 2.5 Pro
             </span>
           </div>
 
@@ -263,8 +262,7 @@ Provide strict JSON output:
           <div className="flex items-center justify-between pb-3 border-b border-slate-100 flex-wrap gap-2">
             <div>
               <div className="flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-orange-500" />
-                <h4 className="text-xs font-black text-slate-900">Model A: Gemini 2.5 Flash</h4>
+                <h4 className="text-xs font-black text-slate-900">Model A · Gemini 2.5 Flash</h4>
               </div>
               <div className="flex items-center gap-1.5 mt-1">
                 <span className="px-1.5 py-0.2 rounded bg-orange-50 border border-orange-200 text-orange-700 text-[10px] font-bold">
@@ -315,8 +313,7 @@ Provide strict JSON output:
           <div className="flex items-center justify-between pb-3 border-b border-slate-100 flex-wrap gap-2">
             <div>
               <div className="flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-red-500" />
-                <h4 className="text-xs font-black text-slate-900">Model B: Gemini 2.5 Pro</h4>
+                <h4 className="text-xs font-black text-slate-900">Model B · Gemini 2.5 Pro</h4>
               </div>
               <div className="flex items-center gap-1.5 mt-1">
                 <span className="px-1.5 py-0.2 rounded bg-orange-50 border border-orange-200 text-orange-700 text-[10px] font-bold">

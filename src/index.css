@@ -3,58 +3,137 @@
 
 @layer base {
   :root {
-    --bg-main: #fafafc;
+    /* PromptOS SaaS Design System — Light Mode (60% warm neutral canvas, 30% crisp surfaces, 10% burnt orange accent) */
+    --bg-main: #fafaf9;
     --surface-sidebar: #ffffff;
     --surface-card: #ffffff;
+    --surface-elevated: #f5f5f4;
+    --surface-input: #ffffff;
+    --surface-hover: #f4f4f5;
+    --surface-table-header: #f5f5f4;
     --surface-subtle: #fff7ed;
     --surface-active: #ffedd5;
-    --border-subtle: #f1f1f5;
-    --border-color: #e5e5eb;
-    --border-accent: rgba(249, 115, 22, 0.4);
-    --text-primary: #09090b;
-    --text-secondary: #4b5563;
-    --text-tertiary: #9ca3af;
-    --accent-orange: #f97316;
-    --accent-orange-hover: #ea580c;
-    --accent-red: #ef4444;
-    --accent-red-hover: #dc2626;
-    --accent-glow: rgba(249, 115, 22, 0.18);
+
+    --border-subtle: #e7e5e4;
+    --border-color: #d6d3d1;
+    --border-strong: #a8a29e;
+    --border-accent: rgba(232, 93, 38, 0.35);
+
+    --text-primary: #18181b;
+    --text-secondary: #52525b;
+    --text-tertiary: #71717a;
+
+    --accent-brand: #e85d26;
+    --accent-brand-hover: #d14c19;
+    --accent-orange: #e85d26;
+    --accent-orange-hover: #d14c19;
+    --accent-red: #dc2626;
+    --accent-red-hover: #b91c1c;
+    --accent-glow: rgba(232, 93, 38, 0.14);
+
+    --status-success: #16a34a;
+    --status-success-bg: #f0fdf4;
+    --status-warning: #d97706;
+    --status-warning-bg: #fffbeb;
+    --status-danger: #dc2626;
+    --status-danger-bg: #fef2f2;
+
+    --radius-sm: 0.5rem;
+    --radius-md: 0.75rem;
+    --radius-lg: 1rem;
   }
 
   .dark {
+    /* PromptOS SaaS Design System — Dark Mode (Linear/Raycast luminance layering, 1px hairline borders) */
     --bg-main: #0c0a09;
     --surface-sidebar: #141211;
-    --surface-card: #1c1917;
-    --surface-subtle: rgba(249, 115, 22, 0.08);
-    --surface-active: rgba(249, 115, 22, 0.16);
+    --surface-card: #171514;
+    --surface-elevated: #1f1c1a;
+    --surface-input: #141211;
+    --surface-hover: #262220;
+    --surface-table-header: #1c1917;
+    --surface-subtle: rgba(232, 93, 38, 0.08);
+    --surface-active: rgba(232, 93, 38, 0.16);
+
     --border-subtle: rgba(255, 255, 255, 0.08);
-    --border-color: rgba(255, 255, 255, 0.12);
-    --border-accent: rgba(249, 115, 22, 0.35);
+    --border-color: rgba(255, 255, 255, 0.13);
+    --border-strong: rgba(255, 255, 255, 0.22);
+    --border-accent: rgba(251, 146, 60, 0.38);
+
     --text-primary: #fafaf9;
     --text-secondary: #a8a29e;
     --text-tertiary: #78716c;
+
+    --accent-brand: #f97316;
+    --accent-brand-hover: #fb923c;
     --accent-orange: #fb923c;
     --accent-orange-hover: #f97316;
     --accent-red: #f87171;
     --accent-red-hover: #ef4444;
-    --accent-glow: rgba(249, 115, 22, 0.25);
+    --accent-glow: rgba(249, 115, 22, 0.22);
+
+    --status-success: #4ade80;
+    --status-success-bg: rgba(22, 163, 74, 0.12);
+    --status-warning: #fbbf24;
+    --status-warning-bg: rgba(217, 119, 6, 0.12);
+    --status-danger: #f87171;
+    --status-danger-bg: rgba(220, 38, 38, 0.12);
+  }
+
+  html {
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    color-scheme: light;
+  }
+
+  html.dark {
+    color-scheme: dark;
   }
 
   body {
-    font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     background-color: var(--bg-main);
     color: var(--text-primary);
     min-height: 100vh;
     overflow-x: hidden;
-    transition: background-color 0.2s cubic-bezier(0.4, 0, 0.2, 1), color 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: background-color 0.18s ease, color 0.18s ease;
+  }
+
+  /* Optical legibility compensation in dark mode */
+  .dark body {
+    letter-spacing: 0.005em;
+  }
+
+  /* Arabic RTL typography line-height & crisp rendering */
+  [dir="rtl"] body {
+    line-height: 1.65;
   }
 
   code, pre, .font-mono {
-    font-family: 'JetBrains Mono', 'DM Mono', monospace;
+    font-family: 'JetBrains Mono', 'DM Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+
+  /* Tabular numerals & clean logical alignment across all data tables */
+  table {
+    font-variant-numeric: tabular-nums;
+  }
+  th, td {
+    text-align: start;
+  }
+
+  /* Accessible keyboard focus rings */
+  :where(button, a, input, select, textarea, [role="button"], [tabindex]):focus-visible {
+    outline: 2px solid var(--accent-brand);
+    outline-offset: 2px;
   }
 }
 
-/* Custom scrollbars with orange & red accents */
+/* Subtle restrained scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -63,11 +142,11 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(249, 115, 22, 0.25);
+  background: rgba(113, 113, 122, 0.28);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(239, 68, 68, 0.5);
+  background: rgba(232, 93, 38, 0.45);
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -78,29 +157,83 @@
   scrollbar-width: none;
 }
 
-/* Ultra-modern white surface cards & glow */
+/* Legacy utility classes retained for backwards compatibility with existing studio modules */
 .ultra-white-card {
-  background-color: #ffffff;
-  border: 1px solid #e5e5eb;
-  box-shadow: 0 4px 20px -2px rgba(249, 115, 22, 0.05), 0 2px 6px -1px rgba(0, 0, 0, 0.02);
+  background-color: var(--surface-card);
+  border: 1px solid var(--border-subtle);
 }
 
 .fiery-gradient-text {
-  background: linear-gradient(135deg, #f97316 0%, #ef4444 60%, #e11d48 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
+  color: var(--accent-brand);
 }
 
 .fiery-btn-primary {
-  background: linear-gradient(135deg, #f97316 0%, #ef4444 100%);
+  background-color: var(--accent-brand);
   color: #ffffff;
-  box-shadow: 0 4px 14px 0 rgba(249, 115, 22, 0.35);
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: background-color 0.15s ease, transform 0.15s ease;
 }
 .fiery-btn-primary:hover {
-  background: linear-gradient(135deg, #ea580c 0%, #dc2626 100%);
-  box-shadow: 0 6px 20px 0 rgba(239, 68, 68, 0.45);
-  transform: translateY(-1px);
+  background-color: var(--accent-brand-hover);
+}
+
+/*
+ * Token-driven Dark Mode Surface Parity across secondary workspaces & dialogs.
+ * Uses CSS custom properties with :where() zero-specificity selectors so explicit
+ * dark:* utilities and .preserve-canvas (e.g. CarouselStudio slide previews) always win.
+ */
+.dark :where(.promptos-studio-canvas, [role="dialog"]) :where(.bg-white):not(.preserve-canvas, .preserve-canvas *) {
+  background-color: var(--surface-card);
+}
+.dark :where(.promptos-studio-canvas, [role="dialog"]) :where(.bg-slate-50, .bg-zinc-50, .bg-gray-50):not(.preserve-canvas, .preserve-canvas *) {
+  background-color: var(--surface-table-header);
+}
+.dark :where(.promptos-studio-canvas, [role="dialog"]) :where(.bg-slate-100, .bg-zinc-100, .bg-gray-100):not(.preserve-canvas, .preserve-canvas *) {
+  background-color: var(--surface-hover);
+}
+.dark :where(.promptos-studio-canvas, [role="dialog"]) :where(.bg-orange-50, .bg-amber-50, .bg-emerald-50, .bg-blue-50, .bg-indigo-50, .bg-purple-50, .bg-rose-50, .bg-red-50, .bg-cyan-50, .bg-teal-50, .bg-violet-50):not(.preserve-canvas, .preserve-canvas *) {
+  background-color: rgba(255, 255, 255, 0.045);
+}
+.dark :where(.promptos-studio-canvas, [role="dialog"]) :where(.border-slate-100, .border-slate-200, .border-slate-300, .border-zinc-200, .border-gray-200, .border-gray-300):not(.preserve-canvas, .preserve-canvas *) {
+  border-color: var(--border-subtle);
+}
+.dark :where(.promptos-studio-canvas, [role="dialog"]) :where(.divide-slate-100, .divide-slate-200, .divide-gray-200):not(.preserve-canvas, .preserve-canvas *) > :not(:first-child) {
+  border-color: var(--border-subtle);
+}
+.dark :where(.promptos-studio-canvas, [role="dialog"]) :where(.text-slate-900, .text-slate-950, .text-zinc-900, .text-gray-900):not(.preserve-canvas, .preserve-canvas *) {
+  color: var(--text-primary);
+}
+.dark :where(.promptos-studio-canvas, [role="dialog"]) :where(.text-slate-800, .text-zinc-800, .text-gray-800):not(.preserve-canvas, .preserve-canvas *) {
+  color: #e7e5e4;
+}
+.dark :where(.promptos-studio-canvas, [role="dialog"]) :where(.text-slate-700, .text-zinc-700, .text-gray-700):not(.preserve-canvas, .preserve-canvas *) {
+  color: #d6d3d1;
+}
+.dark :where(.promptos-studio-canvas, [role="dialog"]) :where(.text-slate-600, .text-zinc-600, .text-gray-600):not(.preserve-canvas, .preserve-canvas *) {
+  color: var(--text-secondary);
+}
+.dark :where(.promptos-studio-canvas, [role="dialog"]) :where(.text-slate-500, .text-gray-500):not(.preserve-canvas, .preserve-canvas *) {
+  color: #a8a29e;
+}
+.dark :where(.promptos-studio-canvas, [role="dialog"]) :where(input, select, textarea):not(.preserve-canvas, .preserve-canvas *) {
+  background-color: var(--surface-input);
+  border-color: var(--border-color);
+  color: var(--text-primary);
+}
+.dark :where(.promptos-studio-canvas, [role="dialog"]) :where(input::placeholder, textarea::placeholder):not(.preserve-canvas, .preserve-canvas *) {
+  color: var(--text-tertiary);
+}
+.dark :where(.promptos-studio-canvas, [role="dialog"]) :where(thead):not(.preserve-canvas, .preserve-canvas *) {
+  background-color: var(--surface-table-header);
+}
+
+/* Reduced motion compliance */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 @media print {
@@ -119,4 +252,3 @@
     max-height: none !important;
   }
 }
-

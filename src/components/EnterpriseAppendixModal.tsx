@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, Copy, Check, ShieldCheck, DollarSign, MessageSquare, FileText, Sparkles, BookOpen, ChevronRight } from 'lucide-react';
 import { GLOBAL_ENTERPRISE_APPENDIX } from '../data/nichesExpansion';
 
@@ -18,6 +18,15 @@ export const EnterpriseAppendixModal: React.FC<EnterpriseAppendixModalProps> = (
   const [activeTab, setActiveTab] = useState<TabType>('outreach');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const handleCopyText = (id: string, text: string, title: string) => {
@@ -27,8 +36,16 @@ export const EnterpriseAppendixModal: React.FC<EnterpriseAppendixModalProps> = (
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-slate-900/70 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="relative w-full max-w-5xl max-h-[90vh] bg-white rounded-3xl shadow-2xl border border-orange-200/80 flex flex-col overflow-hidden">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Global Enterprise Appendix"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/60 backdrop-blur-xs"
+    >
+      <div className="relative w-full max-w-5xl max-h-[90vh] bg-white dark:bg-[#171514] rounded-2xl shadow-2xl border border-zinc-200 dark:border-zinc-800 flex flex-col overflow-hidden">
         {/* Modal Header */}
         <div className="p-5 sm:p-6 bg-gradient-to-r from-orange-50 via-white to-amber-50 border-b border-orange-200/60 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">

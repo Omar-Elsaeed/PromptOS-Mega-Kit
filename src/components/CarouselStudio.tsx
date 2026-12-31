@@ -695,7 +695,7 @@ ${currentSlide.quote ? `- [QUOTE]: "${currentSlide.quote}"\n` : ''}${
                 aspectRatio: aspectRatio === '1:1' ? '1 / 1' : '4 / 5',
                 color: currentSlide.theme === 'dark' ? '#FFFFFF' : '#1A1A1A'
               }}
-              className="w-full max-w-[560px] rounded-2xl p-6 sm:p-8 flex flex-col justify-between relative shadow-xl border border-white/5 transition-colors duration-300 select-none"
+              className="preserve-canvas w-full max-w-[560px] rounded-2xl p-6 sm:p-8 flex flex-col justify-between relative shadow-xl border border-white/5 transition-colors duration-300 select-none"
             >
               {/* TOP BAR: Logo & Pill */}
               <div className="flex items-center justify-between relative z-10">

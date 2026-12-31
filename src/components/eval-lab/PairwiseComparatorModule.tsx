@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertCircle, Loader2, Play, RotateCcw, Scale } from 'lucide-react';
+import { AlertCircle, Loader2, Play, RotateCcw, Scale, Sparkles } from 'lucide-react';
 import type {
   EvalLabSettings,
   EvaluationRecord,
@@ -146,19 +146,51 @@ export const PairwiseComparatorModule: React.FC<PairwiseComparatorModuleProps> =
     setIsSaved(false);
   };
 
+  const handleLoadSample = () => {
+    setError(null);
+    setRecord(null);
+    if (settings.language === 'ar') {
+      setProviderA('ChatGPT');
+      setModelNameA('gpt-4o');
+      setProviderB('Claude');
+      setModelNameB('claude-3.7-sonnet');
+      setOriginalPrompt('اشرح الفرق بين RAG و Fine-Tuning لفريق منتج في 4 أسطر مع توصية عملية متى نبدأ بكل خيار.');
+      setResponseA('يُعد RAG و Fine-Tuning من أهم التقنيات الحديثة في عالم الذكاء الاصطناعي التوليدي لتعزيز قدرات النماذج اللغوية الكبيرة في المؤسسات الحديثة. يعتمد RAG على استرجاع المعرفة الخارجية في وقت التشغيل بينما يعتمد Fine-Tuning على إعادة تدريب أوزان النموذج.');
+      setResponseB('• RAG يربط النموذج بمستنداتك الحية وقت الإجابة، فيقلل الهلوسة ويتحدث فوراً دون إعادة تدريب.\n• Fine-Tuning يعدّل أسلوب النموذج أو تنسيق مخرجاته عبر أمثلة تدريبية ثابتة.\n• التوصية: ابدأ بـ RAG عندما تتغير البيانات أو تحتاج استشهاداً بالمصادر، واستخدم Fine-Tuning لضبط النبرة أو البنية المتكررة.');
+    } else {
+      setProviderA('ChatGPT');
+      setModelNameA('gpt-4o');
+      setProviderB('Claude');
+      setModelNameB('claude-3.7-sonnet');
+      setOriginalPrompt('Explain RAG vs Fine-Tuning to a product manager in under 80 words and state when to start with each.');
+      setResponseA('Retrieval-Augmented Generation (RAG) and Fine-Tuning are two foundational paradigms in modern enterprise artificial intelligence architecture. Both approaches empower organizations to unlock substantial domain performance improvements across diverse operational workflows and customer touchpoints, making them essential pillars of an effective LLM strategy.');
+      setResponseB('RAG retrieves live company docs at query time—start with RAG when facts change frequently or you need source citations. Fine-tuning updates model weights on labeled examples—use it when you need consistent tone, strict formatting, or specialized reasoning style rather than fresh knowledge.');
+    }
+  };
+
   const aiResult = record?.aiAssessment as PairwiseComparisonResult | undefined;
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight">
-          {t.sections.pairwise}
-        </h2>
-        <p className="text-sm text-slate-600 dark:text-slate-400 mt-0.5">
-          {settings.language === 'ar'
-            ? 'مقارنة موضوعية بين استجابتين عبر 7 معايير مع فحص صريح لتحيز الطول والثقة.'
-            : 'Compare two LLM outputs side by side across 7 substance-driven criteria with explicit length-bias and confidence-bias controls.'}
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight">
+            {t.sections.pairwise}
+          </h2>
+          <p className="text-sm text-slate-600 dark:text-slate-400 mt-0.5">
+            {settings.language === 'ar'
+              ? 'مقارنة موضوعية بين استجابتين عبر 7 معايير مع فحص صريح لتحيز الطول والثقة.'
+              : 'Compare two LLM outputs side by side across 7 substance-driven criteria with explicit length-bias and confidence-bias controls.'}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={handleLoadSample}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-orange-500 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <Sparkles className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400" />
+          <span>{settings.language === 'ar' ? 'تحميل مثال واقعي' : 'Load Realistic Sample'}</span>
+        </button>
       </div>
 
       <form

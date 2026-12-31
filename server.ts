@@ -15,8 +15,45 @@ async function startServer() {
   const app = express();
   const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
-  app.use(express.json({ limit: "50mb" }));
+  app.use(express.json({ limit: "2mb" }));
   app.use("/dns-query", express.raw({ type: ["application/dns-message", "application/octet-stream"], limit: "1mb" }));
+
+  // Lightweight per-IP rate limiter for AI endpoints (45 requests / 60s window)
+  const AI_RATE_WINDOW_MS = 60_000;
+  const AI_RATE_MAX_REQUESTS = 45;
+  const aiRateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+  const aiRateLimiter: express.RequestHandler = (req, res, next) => {
+    const ip =
+      ((req.headers["x-forwarded-for"] as string) || "").split(",")[0].trim() ||
+      req.socket.remoteAddress ||
+      "unknown";
+    const now = Date.now();
+    const existing = aiRateBuckets.get(ip);
+
+    if (!existing || now >= existing.resetAt) {
+      aiRateBuckets.set(ip, { count: 1, resetAt: now + AI_RATE_WINDOW_MS });
+      return next();
+    }
+
+    existing.count += 1;
+    if (existing.count > AI_RATE_MAX_REQUESTS) {
+      const retryAfterSec = Math.max(1, Math.ceil((existing.resetAt - now) / 1000));
+      res.setHeader("Retry-After", String(retryAfterSec));
+      return res.status(429).json({
+        error: `Rate limit exceeded (${AI_RATE_MAX_REQUESTS} AI requests/min). Please retry in ${retryAfterSec}s.`,
+      });
+    }
+
+    if (aiRateBuckets.size > 2000) {
+      for (const [k, v] of aiRateBuckets.entries()) {
+        if (now >= v.resetAt) aiRateBuckets.delete(k);
+      }
+    }
+    return next();
+  };
+
+  app.use(["/api/gemini", "/api/eval-lab"], aiRateLimiter);
 
   // RFC 8288 Web Linking & RFC 9727 API Catalog Link headers for AI Agent Discovery
   const AGENT_LINK_HEADERS = [
@@ -179,6 +216,7 @@ async function startServer() {
     { path: "langchain", changefreq: "weekly", priority: "0.8" },
     { path: "crewai", changefreq: "weekly", priority: "0.8" },
     { path: "evals", changefreq: "weekly", priority: "0.8" },
+    { path: "eval-lab", changefreq: "weekly", priority: "0.9" },
     { path: "finetuning", changefreq: "weekly", priority: "0.8" },
     { path: "automation", changefreq: "weekly", priority: "0.8" },
     { path: "agents", changefreq: "weekly", priority: "0.8" },
@@ -189,6 +227,8 @@ async function startServer() {
     { path: "community", changefreq: "weekly", priority: "0.7" },
     { path: "store", changefreq: "weekly", priority: "0.7" },
     { path: "blueprint", changefreq: "weekly", priority: "0.7" },
+    { path: "carousel", changefreq: "weekly", priority: "0.7" },
+    { path: "growth", changefreq: "weekly", priority: "0.8" },
   ];
 
   // Helper to determine origin URL
@@ -2209,16 +2249,27 @@ _promptos._a2a._agents IN RRSIG SVCB 13 3 300 20261025000000 20260925000000 2419
   // AI Generation API Endpoint
   app.post("/api/gemini/generate", async (req, res) => {
     try {
-      let { prompt, systemInstruction, model = "gemini-3.8-flash", temperature = 0.7 } = req.body;
+      let { prompt, systemInstruction, model = "gemini-3.8-flash", temperature = 0.7 } = req.body || {};
 
-      if (!prompt) {
-        return res.status(400).json({ error: "Missing prompt parameter" });
+      if (typeof prompt !== "string" || !prompt.trim()) {
+        return res.status(400).json({ error: "Missing or invalid prompt parameter" });
+      }
+      if (prompt.length > 60000) {
+        return res.status(400).json({ error: "Prompt exceeds maximum allowed length (60,000 characters)" });
+      }
+      if (systemInstruction !== undefined && typeof systemInstruction !== "string") {
+        return res.status(400).json({ error: "Invalid systemInstruction parameter" });
       }
 
       // Map any older aliases to supported models
-      if (model === "gemini-3.7-flash" || !model) {
+      if (model === "gemini-3.7-flash" || !model || typeof model !== "string") {
         model = "gemini-3.8-flash";
       }
+
+      const safeTemp =
+        typeof temperature === "number" && Number.isFinite(temperature)
+          ? Math.min(2, Math.max(0, temperature))
+          : 0.7;
 
       const ai = getGeminiClient();
       if (!ai) {
@@ -2234,8 +2285,8 @@ _promptos._a2a._agents IN RRSIG SVCB 13 3 300 20261025000000 20260925000000 2419
         model: model,
         contents: prompt,
         config: {
-          systemInstruction: systemInstruction || undefined,
-          temperature: typeof temperature === "number" ? temperature : 0.7,
+          systemInstruction: systemInstruction ? systemInstruction.slice(0, 16000) : undefined,
+          temperature: safeTemp,
         },
       });
 
@@ -3653,15 +3704,26 @@ ${trimmedCode}
   // Streaming endpoint for Playground or Long tasks
   app.post("/api/gemini/stream", async (req, res) => {
     try {
-      let { prompt, systemInstruction, model = "gemini-3.8-flash", temperature = 0.7 } = req.body;
+      let { prompt, systemInstruction, model = "gemini-3.8-flash", temperature = 0.7 } = req.body || {};
 
-      if (!prompt) {
-        return res.status(400).json({ error: "Missing prompt" });
+      if (typeof prompt !== "string" || !prompt.trim()) {
+        return res.status(400).json({ error: "Missing or invalid prompt" });
+      }
+      if (prompt.length > 60000) {
+        return res.status(400).json({ error: "Prompt exceeds maximum allowed length (60,000 characters)" });
+      }
+      if (systemInstruction !== undefined && typeof systemInstruction !== "string") {
+        return res.status(400).json({ error: "Invalid systemInstruction parameter" });
       }
 
-      if (model === "gemini-3.7-flash" || !model) {
+      if (model === "gemini-3.7-flash" || !model || typeof model !== "string") {
         model = "gemini-3.8-flash";
       }
+
+      const safeTemp =
+        typeof temperature === "number" && Number.isFinite(temperature)
+          ? Math.min(2, Math.max(0, temperature))
+          : 0.7;
 
       const ai = getGeminiClient();
       if (!ai) {
@@ -3679,8 +3741,8 @@ ${trimmedCode}
         model: model,
         contents: prompt,
         config: {
-          systemInstruction: systemInstruction || undefined,
-          temperature: typeof temperature === "number" ? temperature : 0.7,
+          systemInstruction: systemInstruction ? systemInstruction.slice(0, 16000) : undefined,
+          temperature: safeTemp,
         },
       });
 

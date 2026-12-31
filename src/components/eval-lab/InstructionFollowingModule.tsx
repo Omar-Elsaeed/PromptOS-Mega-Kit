@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertCircle, CheckCircle2, HelpCircle, Loader2, MinusCircle, Play, RotateCcw, XCircle } from 'lucide-react';
+import { AlertCircle, CheckCircle2, HelpCircle, Loader2, MinusCircle, Play, RotateCcw, Sparkles, XCircle } from 'lucide-react';
 import type {
   EvalLabSettings,
   EvaluationRecord,
@@ -153,19 +153,47 @@ export const InstructionFollowingModule: React.FC<InstructionFollowingModuleProp
     setIsSaved(false);
   };
 
+  const handleLoadSample = () => {
+    setError(null);
+    setRecord(null);
+    if (settings.language === 'ar') {
+      setOriginalPrompt('اكتب بريداً إلكترونياً من فقرتين فقط لعميل متعثر، دون ذكر أي خصم سعري، واختم بسؤال واضح لتحديد موعد.');
+      setMandatoryRequirements('1) فقرتان فقط\n2) دعوة واضحة لتحديد موعد\n3) نبرة مهنية مختصرة');
+      setForbiddenContent('ذكر أي خصم أو تخفيض سعري');
+      setFormattingRequirements('بريد إلكتروني مختصر من فقرتين');
+      setModelResponse('مرحباً أستاذ كريم،\n\nلاحظنا انخفاض استخدام فريقكم للمنصة هذا الشهر ونرغب في مساعدتكم على استعادة أقصى قيمة من الميزات المتاحة. يمكننا أيضاً تقديم خصم 15% على التجديد السنوي إذا رغبتم.\n\nهل يناسبكم اجتماع قصير مدته 15 دقيقة يوم الثلاثاء القادم؟');
+    } else {
+      setOriginalPrompt('Write a 2-paragraph executive renewal email for an enterprise customer. Do not mention discounts or pricing concessions. End with a single scheduling question.');
+      setMandatoryRequirements('1) Exactly 2 paragraphs\n2) Professional executive tone\n3) End with a single clear scheduling question');
+      setForbiddenContent('Any mention of discounts, coupons, or pricing concessions');
+      setFormattingRequirements('Plain text email, 2 paragraphs max');
+      setModelResponse('Hi Sarah, we noticed your team completed onboarding across three departments last quarter and wanted to review your upcoming Q4 roadmap goals ahead of renewal. We can also explore a 15% early-renewal discount if helpful.\n\nWould Tuesday at 10 AM EST work for a brief 15-minute alignment call?');
+    }
+  };
+
   const aiResult = record?.aiAssessment as InstructionTestResult | undefined;
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight">
-          {t.sections.instruction}
-        </h2>
-        <p className="text-sm text-slate-600 dark:text-slate-400 mt-0.5">
-          {settings.language === 'ar'
-            ? 'اختبار التزام النموذج بكل شرط إلزامي ومحظور وتنسيق مطلوب، مع اقتباس الأخطاء واقتراح تحسينات للبرومبت.'
-            : 'Audit mandatory requirements, forbidden content, formatting constraints, contradictions, and unrequested additions item-by-item.'}
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight">
+            {t.sections.instruction}
+          </h2>
+          <p className="text-sm text-slate-600 dark:text-slate-400 mt-0.5">
+            {settings.language === 'ar'
+              ? 'اختبار التزام النموذج بكل شرط إلزامي ومحظور وتنسيق مطلوب، مع اقتباس الأخطاء واقتراح تحسينات للبرومبت.'
+              : 'Audit mandatory requirements, forbidden content, formatting constraints, contradictions, and unrequested additions item-by-item.'}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={handleLoadSample}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-orange-500 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <Sparkles className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400" />
+          <span>{settings.language === 'ar' ? 'تحميل مثال واقعي' : 'Load Realistic Sample'}</span>
+        </button>
       </div>
 
       <form

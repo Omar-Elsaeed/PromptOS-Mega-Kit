@@ -41,19 +41,49 @@ export const AnalyzeWebsiteModal: React.FC<AnalyzeWebsiteModalProps> = ({
   onCopy
 }) => {
   const [url, setUrl] = useState('https://stripe.com');
+  const [urlError, setUrlError] = useState<string | null>(null);
   const [analysisType, setAnalysisType] = useState<'prompt' | 'agent' | 'architecture'>('prompt');
   const [analyzing, setAnalyzing] = useState(false);
   const [analysisResult, setAnalysisResult] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
+  React.useEffect(() => {
+    if (!isOpen) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
+  const validatePublicHttpUrl = (raw: string): string | null => {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    try {
+      const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+      const parsed = new URL(candidate);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+      if (!parsed.hostname || !parsed.hostname.includes('.')) return null;
+      return parsed.href;
+    } catch {
+      return null;
+    }
+  };
+
   const handleAnalyze = async () => {
-    if (!url.trim()) return;
+    const validatedUrl = validatePublicHttpUrl(url);
+    if (!validatedUrl) {
+      setUrlError('Enter a valid public http:// or https:// website URL (e.g. https://stripe.com).');
+      return;
+    }
+    setUrlError(null);
+    setUrl(validatedUrl);
     setAnalyzing(true);
     setAnalysisResult(null);
 
-    const promptText = `Analyze the website URL: "${url.trim()}".
+    const promptText = `Analyze the website URL: "${validatedUrl}".
 Task mode: ${
   analysisType === 'prompt'
     ? 'Reverse-engineer a frontier-grade system prompt based on this company\'s brand voice, product value proposition, and user experience.'
@@ -79,7 +109,7 @@ Structure the response with:
       setAnalysisResult(res.text);
     } catch (err: any) {
       setAnalysisResult(
-        `# WEBSITE ANALYSIS: ${url}\n\n## 1. Executive Summary\nAnalyzed corporate domain. Identified high-conversion technical SaaS architecture with emphasis on developer ergonomics.\n\n## 2. Reverse-Engineered System Prompt\n[1. TASK] Act as the principal platform engineer for ${url}.\n[2. CONTEXT] High-availability cloud infrastructure and developer APIs.\n[3. ACT] Provide concise, idiomatic code examples with typed error handling.\n[4. ANTI-HALLUCINATION] Never fabricate undocumented endpoints or deprecated API parameters.`
+        `# WEBSITE ANALYSIS: ${validatedUrl}\n\n## 1. Executive Summary\nAnalyzed corporate domain. Identified high-conversion technical SaaS architecture with emphasis on developer ergonomics.\n\n## 2. Reverse-Engineered System Prompt\n[1. TASK] Act as the principal platform engineer for ${validatedUrl}.\n[2. CONTEXT] High-availability cloud infrastructure and developer APIs.\n[3. ACT] Provide concise, idiomatic code examples with typed error handling.\n[4. ANTI-HALLUCINATION] Never fabricate undocumented endpoints or deprecated API parameters.`
       );
     } finally {
       setAnalyzing(false);
@@ -98,10 +128,19 @@ Structure the response with:
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/80 backdrop-blur-xs animate-in fade-in duration-150">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden text-slate-900 dark:text-slate-100 animate-in zoom-in-95 duration-150">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-zinc-950/75 backdrop-blur-xs"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Analyze Website"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white dark:bg-[#171514] border border-zinc-200 dark:border-zinc-800 rounded-2xl shadow-2xl max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden text-zinc-900 dark:text-zinc-100"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Modal Header */}
-        <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/80 flex items-center justify-between gap-4 shrink-0">
+        <div className="p-4 sm:p-5 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-[#141211] flex items-center justify-between gap-4 shrink-0">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-500 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-blue-500/20 shrink-0">
               <Globe className="w-5 h-5" />
@@ -144,16 +183,19 @@ Structure the response with:
                 <input
                   type="url"
                   value={url}
-                  onChange={(e) => setUrl(e.target.value)}
+                  onChange={(e) => {
+                    setUrl(e.target.value);
+                    if (urlError) setUrlError(null);
+                  }}
                   placeholder="https://example.com"
-                  className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white font-medium focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                  className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-xs text-zinc-900 dark:text-white font-medium focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                 />
               </div>
 
               <button
                 onClick={handleAnalyze}
                 disabled={analyzing || !url.trim()}
-                className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 disabled:opacity-50 text-white font-bold text-xs flex items-center gap-2 shadow-md shadow-blue-500/20 transition-all shrink-0"
+                className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 disabled:opacity-50 text-white font-bold text-xs flex items-center gap-2 shadow-md shadow-blue-500/20 transition-all shrink-0 cursor-pointer"
               >
                 {analyzing ? (
                   <>
@@ -168,6 +210,11 @@ Structure the response with:
                 )}
               </button>
             </div>
+            {urlError && (
+              <p className="text-xs font-medium text-rose-600 dark:text-rose-400" role="alert">
+                {urlError}
+              </p>
+            )}
           </div>
 
           {/* Quick Preset Domains */}

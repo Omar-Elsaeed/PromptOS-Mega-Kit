@@ -40,6 +40,7 @@ interface BreadcrumbNavProps {
   onOpenSettings?: () => void;
   onOpenTour?: () => void;
   onCopyNotice?: (msg: string) => void;
+  language?: 'en' | 'ar';
 }
 
 interface TabMeta {
@@ -263,8 +264,10 @@ export const BreadcrumbNav: React.FC<BreadcrumbNavProps> = ({
   searchQuery = '',
   onOpenSettings,
   onOpenTour,
-  onCopyNotice
+  onCopyNotice,
+  language = 'en',
 }) => {
+  const isAr = language === 'ar';
   const [copiedShare, setCopiedShare] = useState(false);
   const [categoryDropdownOpen, setCategoryDropdownOpen] = useState(false);
 
@@ -301,22 +304,22 @@ export const BreadcrumbNav: React.FC<BreadcrumbNavProps> = ({
   return (
     <nav
       aria-label="Breadcrumb"
-      className="sticky top-16 z-20 w-full bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 px-4 sm:px-6 py-2.5 transition-colors"
+      className="sticky top-14 z-20 w-full bg-white/90 dark:bg-[#141211]/90 backdrop-blur-md border-b border-zinc-200/80 dark:border-zinc-800/80 px-4 sm:px-6 py-2 transition-colors"
     >
       <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
         {/* Left: Breadcrumb Trail */}
-        <ol className="flex items-center gap-1.5 sm:gap-2 text-xs font-medium text-slate-500 dark:text-slate-400 min-w-0 overflow-x-auto no-scrollbar py-0.5">
+        <ol className="flex items-center gap-1.5 sm:gap-2 text-xs font-medium text-zinc-500 dark:text-zinc-400 min-w-0 overflow-x-auto no-scrollbar py-0.5">
           {/* Level 1: Home / Hub */}
           <li className="flex items-center gap-1.5 shrink-0">
             <button
               onClick={() => onSelectTab('library')}
-              className="flex items-center gap-1.5 px-2 py-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-orange-600 dark:hover:text-orange-400 transition-colors group"
-              title="Return to Prompts Vault Hub"
+              className="flex items-center gap-1.5 px-2 py-1 rounded-md hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:text-[#E85D26] dark:hover:text-orange-400 transition-colors group cursor-pointer"
+              title="Return to Prompt Library"
             >
-              <Home className="w-3.5 h-3.5 group-hover:scale-110 transition-transform" />
-              <span className="hidden sm:inline font-bold">PromptOS</span>
+              <Home className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline font-semibold">PromptOS</span>
             </button>
-            <ChevronRight className="w-3.5 h-3.5 text-slate-300 dark:text-slate-600 shrink-0" />
+            <ChevronRight className="w-3.5 h-3.5 text-zinc-300 dark:text-zinc-600 shrink-0 rtl:rotate-180" />
           </li>
 
           {/* Level 2: Category with Quick-Jump Dropdown */}
@@ -325,18 +328,18 @@ export const BreadcrumbNav: React.FC<BreadcrumbNavProps> = ({
               <button
                 onClick={() => setCategoryDropdownOpen(!categoryDropdownOpen)}
                 onBlur={() => setTimeout(() => setCategoryDropdownOpen(false), 200)}
-                className="flex items-center gap-1.5 px-2 py-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors font-semibold"
+                className="flex items-center gap-1.5 px-2 py-1 rounded-md hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white transition-colors font-medium cursor-pointer"
                 title={`Switch studio in ${meta.categoryLabel}`}
               >
-                <CategoryIcon className="w-3.5 h-3.5 text-orange-500" />
+                <CategoryIcon className="w-3.5 h-3.5 text-[#E85D26] dark:text-orange-400" />
                 <span className="truncate max-w-[120px] sm:max-w-none">{meta.categoryLabel}</span>
               </button>
 
               {/* Quick Jump Category Menu */}
               {categoryDropdownOpen && (
-                <div className="absolute top-full left-0 mt-1 w-52 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-100">
-                  <div className="px-2 py-1 text-[10px] font-black uppercase text-slate-400">
-                    {meta.categoryLabel} Studios
+                <div className="absolute top-full start-0 mt-1 w-52 rounded-xl bg-white dark:bg-[#171514] border border-zinc-200 dark:border-zinc-800 shadow-xl p-1.5 z-50">
+                  <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                    {meta.categoryLabel}
                   </div>
                   {siblings.map((sib) => (
                     <button
@@ -345,40 +348,35 @@ export const BreadcrumbNav: React.FC<BreadcrumbNavProps> = ({
                         onSelectTab(sib.id);
                         setCategoryDropdownOpen(false);
                       }}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-colors ${
+                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
                         activeTab === sib.id
-                          ? 'bg-orange-50 dark:bg-orange-950/50 text-orange-600 dark:text-orange-400 font-bold'
-                          : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                          ? 'bg-zinc-100 dark:bg-zinc-800 text-[#E85D26] dark:text-orange-400 font-semibold'
+                          : 'text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
                       }`}
                     >
                       <span>{sib.label}</span>
-                      {activeTab === sib.id && <span className="w-1.5 h-1.5 rounded-full bg-orange-500" />}
+                      {activeTab === sib.id && <span className="w-1.5 h-1.5 rounded-full bg-[#E85D26]" />}
                     </button>
                   ))}
                 </div>
               )}
             </div>
-            <ChevronRight className="w-3.5 h-3.5 text-slate-300 dark:text-slate-600 shrink-0" />
+            <ChevronRight className="w-3.5 h-3.5 text-zinc-300 dark:text-zinc-600 shrink-0 rtl:rotate-180" />
           </li>
 
           {/* Level 3: Active Studio */}
           <li className="flex items-center gap-1.5 shrink-0">
-            <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-orange-50/70 dark:bg-orange-950/40 text-orange-700 dark:text-orange-300 border border-orange-200/60 dark:border-orange-800/60 font-bold shadow-2xs">
-              <StudioIcon className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400" />
+            <div className="flex items-center gap-1.5 px-2 py-1 rounded-md text-zinc-900 dark:text-zinc-100 font-semibold">
+              <StudioIcon className="w-3.5 h-3.5 text-[#E85D26] dark:text-orange-400" />
               <span>{meta.label}</span>
-              {meta.badge && (
-                <span className="text-[9px] font-extrabold px-1.5 py-0.2 rounded-full bg-orange-500 text-white shadow-2xs">
-                  {meta.badge}
-                </span>
-              )}
             </div>
-            <ChevronRight className="w-3.5 h-3.5 text-slate-300 dark:text-slate-600 shrink-0" />
+            <ChevronRight className="w-3.5 h-3.5 text-zinc-300 dark:text-zinc-600 shrink-0 rtl:rotate-180" />
           </li>
 
           {/* Level 4: Current Sub-Category / Workflow State */}
           <li className="shrink-0 min-w-0">
             <span
-              className="text-slate-400 dark:text-slate-500 font-medium truncate inline-block max-w-[150px] sm:max-w-[260px] md:max-w-md"
+              className="text-zinc-500 dark:text-zinc-400 font-normal truncate inline-block max-w-[150px] sm:max-w-[260px] md:max-w-md"
               title={subCategoryText}
             >
               {subCategoryText}
@@ -391,26 +389,28 @@ export const BreadcrumbNav: React.FC<BreadcrumbNavProps> = ({
           {/* Share / Copy Deep Link */}
           <button
             onClick={handleShareView}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-semibold transition-colors shadow-2xs"
-            title="Copy view link"
+            className="flex items-center gap-1 px-2.5 py-1 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-300 text-xs font-semibold transition-colors cursor-pointer"
+            title={isAr ? 'نسخ رابط الصفحة' : 'Copy view link'}
           >
             {copiedShare ? (
               <Check className="w-3.5 h-3.5 text-emerald-600" />
             ) : (
-              <Share2 className="w-3.5 h-3.5 text-slate-400" />
+              <Share2 className="w-3.5 h-3.5 text-zinc-400" />
             )}
-            <span className="hidden md:inline">{copiedShare ? 'Copied' : 'Share'}</span>
+            <span className="hidden md:inline">
+              {copiedShare ? (isAr ? 'تم النسخ' : 'Copied') : isAr ? 'مشاركة' : 'Share'}
+            </span>
           </button>
 
           {/* Guided Tour Trigger */}
           {onOpenTour && (
             <button
               onClick={onOpenTour}
-              className="flex items-center gap-1 px-2 py-1 rounded-lg border border-orange-200 dark:border-orange-800/60 bg-orange-50/50 dark:bg-orange-950/30 text-orange-700 dark:text-orange-300 text-xs font-semibold hover:bg-orange-100 transition-colors shadow-2xs"
-              title="Launch feature tour"
+              className="flex items-center gap-1 px-2 py-1 rounded-lg border border-orange-200 dark:border-orange-900/60 bg-orange-50/60 dark:bg-orange-950/30 text-orange-700 dark:text-orange-300 text-xs font-semibold hover:bg-orange-100 dark:hover:bg-orange-950/60 transition-colors cursor-pointer"
+              title={isAr ? 'بدء الجولة التعريفية' : 'Launch feature tour'}
             >
-              <Compass className="w-3.5 h-3.5 text-orange-500" />
-              <span className="hidden lg:inline">Tour</span>
+              <Compass className="w-3.5 h-3.5 text-[#E85D26] dark:text-orange-400" />
+              <span className="hidden lg:inline">{isAr ? 'جولة' : 'Tour'}</span>
             </button>
           )}
         </div>
